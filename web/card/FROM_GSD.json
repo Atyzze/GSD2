@@ -1,0 +1,10 @@
+{
+ "source": "https://github.com/Atyzze/GSD",
+ "from": "graph_scale_dynamics/resources/ui",
+ "commit": "186b577b6456b95bc1df9515927f30a71a79653d",
+ "files": {
+  "law_badge.js": "08140e589fbacf4a627844531fb6d138b3df79960eccb6ee0c2aa5c7b1da1198",
+  "term_visual.js": "222066c04865985de2c3e9e925486b5c906c80d1d56b92bd3275fa85c8f447ae",
+  "card.css": "a1da167ee6bd46750451a600fc8bafa1a433b0fdc0eb9347a0f78c3d755da54f"
+ }
+}

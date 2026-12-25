@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GSDv2</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='none' stroke='%23257de0' stroke-width='4'/%3E%3Cpath d='M16 16L23 8' stroke='%23ea6a26' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="card/card.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -15,6 +16,7 @@
     <a href="#run" data-view="run">Run</a>
     <a href="#engines" data-view="engines">Engines</a>
     <a href="#study" data-view="study">Optimizations</a>
+    <a href="#custom" data-view="custom">Custom Hamiltonian</a>
   </nav>
   <div class="queue" id="queue" aria-live="polite"></div>
   <button class="quiet" id="theme" type="button" title="Switch between light and dark">Light or dark</button>
@@ -31,6 +33,7 @@
       </div>
       <p class="shapesaid" id="shapesaid"></p>
       <div id="lawsaid" class="lawsaid"></div>
+      <div id="lawcard" class="lawcard"></div>
     </div>
     <div class="matrixside">
       <div class="matrixhead">
@@ -140,6 +143,33 @@
   <div class="panelbox"><h2>Breaking points</h2><p class="hint">How far each term of the law as it is can be moved alone. The axis is in multiples of its value in the law.</p><div id="st-breaking"></div></div>
   <div class="panelbox"><h2>Map</h2><div class="plots" id="st-map"></div></div></div>
 </section>
+
+<section id="view-custom" class="view" hidden>
+  <div class="studyhead">
+    <h2>Write a law</h2>
+    <p>The card is the law. It opens on the known one, whose graphs close into tori and Klein bottles. Press or drag any part to change it: a term and how it goes with N, where and how moves are tried, and the temperature, which can follow the size of the graph by a ratio you give.</p>
+    <div class="line"><label>Start from <select id="c-from"></select></label>
+      <button type="button" id="c-was">As it was</button>
+      <button type="button" id="c-open">Open a file</button><input type="file" id="c-file" accept=".json,application/json" hidden></div>
+  </div>
+  <div id="c-card" class="customcard"></div>
+  <div id="c-look" class="customlook" aria-live="polite"></div>
+  <form id="c-ask" class="ask customask" autocomplete="off">
+    <h2>Run it</h2>
+    <fieldset class="line"><legend>Sizes</legend><div id="c-sizes" class="line"></div></fieldset>
+    <fieldset class="line"><legend>Seeds</legend>
+      <label>from <input id="c-first" type="number" min="0" value="0"></label>
+      <label>how many <input id="c-seeds" type="number" min="1" max="10000" value="10"></label>
+      <label>start <select id="c-start"></select></label>
+      <label>engine <select id="c-engine"></select></label>
+    </fieldset>
+    <fieldset class="line"><legend>Name</legend><input id="c-name" type="text" maxlength="40" placeholder="its hash, if you give none" aria-label="A name for this law"></fieldset>
+    <div class="line"><button class="go" id="c-go">Keep it and run</button><button type="button" id="c-keep">Only keep it</button></div>
+    <p class="said" id="c-said" role="status"></p>
+  </form>
+  <h2 class="ownhead">Your laws</h2>
+  <div id="c-own"></div>
+</section>
 </main>
 <div id="tip" role="tooltip" hidden></div>
 <dialog id="graphbox" aria-labelledby="graphsaid">
@@ -151,10 +181,13 @@
   <div id="graphfacts"></div>
 </dialog>
 <script src="base.js"></script>
+<script src="card/term_visual.js"></script>
+<script src="card/law_badge.js"></script>
 <script src="player.js"></script>
 <script src="shapes.js"></script>
 <script src="cell.js"></script>
 <script src="study.js"></script>
+<script src="custom.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
