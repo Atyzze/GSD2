@@ -4,7 +4,7 @@
 const cellKey = () => [S.law, S.n, S.engine, S.start].join();
 const G = { key: "", boxes: new Map(), page: { final: 0, going: 0 }, only: { final: null, going: null }, rows: +store.get("rows", 2) || 2 };
 const nameOf = (p) => (p.going ? p.looks : p.end);
-const isFinal = (p) => !p.going && p.above < 1e-6;
+const isFinal = (p) => !p.going && (p.above == null || p.above < 1e-6); /* null: no lowest energy is known for the law, so where it ended is all there is to say */
 /* how sure a share is: the 95% range of Wilson */
 const range = (k, n) => { const z = 1.96, p = k / n, d = 1 + z * z / n, m = (p + z * z / (2 * n)) / d, r = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d, f = (v) => (100 * v < 10 ? (100 * v).toFixed(1) : (100 * v).toFixed(0)); return `${f(Math.max(0, m - r))}% and ${f(Math.min(1, m + r))}%`; };
 const percent = (k, n) => { const v = 100 * k / n; return (v > 0 && v < 1 ? v.toFixed(1) : v.toFixed(0)) + "%"; };
@@ -26,7 +26,9 @@ async function drawCell() {
   }
   $("c-title").textContent = `${law.name} at N = ${big(S.n)}`;
   if (!c || !c.points.length) { $("c-said").textContent = c ? `${big(c.asked)} seeds wait for their first turn.` : "No runs here yet."; for (const [side] of ROOMS) $("room-" + side).hidden = true; $("plots").innerHTML = ""; return; }
-  $("c-said").textContent = `${c.reached} of ${big(c.asked)} seeds are at the lowest energy. ${c.reached ? `The median took ${short(c.sweeps_floor_middle)} sweeps and ${span(c.cpu_floor_middle)} to get there.` : `The median is at ${short(c.sweeps_middle)} sweeps after ${span(c.cpu_middle)}.`}`;
+  const blind = c.points.some((p) => p.above == null), [heading, about] = blind ? ["Ended", "The lowest energy of this law is not known. These ended by GSD\u2019s own rule, or at a limit."] : ROOMS[0].slice(1);
+  document.querySelector("#room-final h3").firstChild.data = heading; document.querySelector("#room-final .roomhead p").textContent = about;
+  $("c-said").textContent = blind ? `${big(c.runs)} of ${big(c.asked)} seeds ended. The median is at ${short(c.sweeps_middle)} sweeps after ${span(c.cpu_middle)}.` : `${c.reached} of ${big(c.asked)} seeds are at the lowest energy. ${c.reached ? `The median took ${short(c.sweeps_floor_middle)} sweeps and ${span(c.cpu_floor_middle)} to get there.` : `The median is at ${short(c.sweeps_middle)} sweeps after ${span(c.cpu_middle)}.`}`;
   for (const [side] of ROOMS) drawRoom(c, side);
   const key = [G.key, c.runs, c.points.reduce((a, p) => a + p.sweeps, 0), S.picked, box.clientWidth].join(); if (S.plotted === key) return; S.plotted = key;
   const curves = await ask(`/api/curves?law=${S.law}&n=${S.n}&engine=${S.engine}&start=${S.start}`); if (S.plotted !== key) return;
@@ -89,7 +91,7 @@ function makeBox(p, side) {
 function tellBox(b, p) {
   const name = nameOf(p); b.el.style.setProperty("--hue", kindHue(name)); b.el.querySelector("header b").textContent = label(name);
   b.el.querySelector("header span").textContent = `seed ${p.seed}${b.side === "final" || !p.going ? "" : p.first ? ", first" : atLowest(p) ? ", at the lowest" : p.running ? ", running" : ""}`;
-  if (p.going) { const f = b.el.querySelector("[data-first]"); f.textContent = p.first ? "Watch live" : "Run first"; f.dataset.on = p.first ? 1 : ""; b.el.title = `${percent(p.share, 1)} of its nodes are right so far; ${num(p.above, 4)} a node above the lowest energy${atLowest(p) ? ". It ends once it has rested there" : ""}`; }
+  if (p.going) { const f = b.el.querySelector("[data-first]"); f.textContent = p.first ? "Watch live" : "Run first"; f.dataset.on = p.first ? 1 : ""; b.el.title = `${percent(p.share, 1)} of its nodes are right so far${p.above == null ? "" : `; ${num(p.above, 4)} a node above the lowest energy`}${atLowest(p) ? ". It ends once it has rested there" : ""}`; }
   else if (b.side === "going") b.el.querySelector("[data-first]")?.remove();
   if (b.sweeps !== p.sweeps) { b.sweeps = p.sweeps; loadFilm(b); }
 }
@@ -115,7 +117,7 @@ function strip(c) {
   const W = plotWide(), H = 250, B = 34, r = c.points.every(isFinal) ? Math.max(3.4, Math.min(10, Math.sqrt((W - 28) * (H - 64) * 0.5 / (4 * c.points.length)))) : c.points.length > 160 ? 3.4 : 5, high = Math.floor((H - B - 22) / (2 * r)), low = H - B - 9;
   const there = kindsIn(c.points.filter(isFinal)).flatMap((k) => k.of), rest = c.points.filter((p) => !isFinal(p)).sort((a, b) => a.above - b.above), rows = Math.min(high, Math.max(1, Math.ceil(Math.sqrt(there.length * (rest.length ? 0.7 : 0.3))))), cols = there.length ? Math.max(9, Math.ceil(there.length / rows)) : 0;
   const L = 14 + (cols ? cols * 2 * r + 26 : 0), R = 14, top = Math.max(0.02, ...rest.map((p) => p.above)) * 1.06, x = (v) => L + (W - L - R) * v / top, lots = new Map();
-  const dot = (p, cx, cy) => `<circle class="dot ${p.going ? "onway" : ""} ${S.picked === p.id ? "on" : ""}" style="--hue:${kindHue(nameOf(p))}" data-run="${p.id}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r - (p.going ? 0.6 : 0)}" data-tip="seed ${p.seed}: ${esc(label(nameOf(p)))}${p.going ? " so far" : ""}${isFinal(p) ? "" : `, ${num(p.above, 4)} above the lowest`}, ${short(p.sweeps)} sweeps, ${span(p.cpu)}"/>`;
+  const dot = (p, cx, cy) => `<circle class="dot ${p.going ? "onway" : ""} ${S.picked === p.id ? "on" : ""}" style="--hue:${kindHue(nameOf(p))}" data-run="${p.id}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r - (p.going ? 0.6 : 0)}" data-tip="seed ${p.seed}: ${esc(label(nameOf(p)))}${p.going ? " so far" : ""}${isFinal(p) || p.above == null ? "" : `, ${num(p.above, 4)} above the lowest`}, ${short(p.sweeps)} sweeps, ${span(p.cpu)}"/>`;
   let dots = there.map((p, i) => dot(p, 14 + r + Math.floor(i / rows) * 2 * r, low - (i % rows) * 2 * r)).join("");
   for (const p of rest) { const at = Math.round((x(p.above) - L) / (2 * r)), k = lots.get(at) || 0; lots.set(at, k + 1); dots += dot(p, L + at * 2 * r + Math.floor(k / high) * 3, low - (k % high) * 2 * r); }
   return `<svg viewBox="0 0 ${W} ${H}" width="100%">${cols ? `<path class="floor" d="M14 ${H - B}H${L - 26}"/><text x="14" y="${H - B + 19}">at the lowest</text>` : ""}${rest.length ? `${ticks(top).filter((v) => v || !cols).map((v) => `<path class="ax" d="M${x(v)} ${H - B}v5"/><text x="${x(v)}" y="${H - B + 19}" text-anchor="middle">${v}</text>`).join("")}<path class="ax" d="M${L} ${H - B}H${W - R}"/><text x="${W - R}" y="12" text-anchor="end">energy above the lowest, a node</text>` : ""}${dots}</svg>`;
@@ -160,7 +162,7 @@ function tellOpen(mine, l) {
   const { run, law } = mine, r = run.result, g = l?.goes || run.goes, status = l?.status || run.status, first = l ? l.first : run.first > 0;
   $("graphsaid").textContent = `${law.name}, N = ${big(run.n)}, seed ${run.seed}: ${r ? label(r.end) : g?.looks && g.looks !== OPEN ? `now ${label(g.looks)}` : OPEN}`;
   const place = status === "running" ? `Running now${first ? ", ahead of all others" : ""}` : first ? "Making room for it: another run is being saved" : l?.ahead != null ? `Waiting behind ${big(l.ahead)} other runs${l.paused ? "; the queue is paused" : ""}` : "Waiting";
-  $("graphnow").textContent = `${r ? (r.reached ? "At the lowest energy" : "Stopped above the lowest energy") : place}${!r && atLowest(g) ? ". At the lowest energy right now; it ends once it has rested there" : ""}`;
+  $("graphnow").textContent = `${r ? (r.reached ? "At the lowest energy" : r.floor_a_node == null ? "Ended. The lowest energy of this law is not known" : "Stopped above the lowest energy") : place}${!r && atLowest(g) ? ". At the lowest energy right now; it ends once it has rested there" : ""}`;
   $("g-first").hidden = $("g-mode").hidden = !!r; $("g-first").textContent = first ? "Let it take turns again" : "Run this seed first"; $("g-first").dataset.on = first ? 1 : "";
   const facts = r ? [["Energy a node", num(r.energy_a_node, 4)], ["Lowest possible", num(r.floor_a_node, 2)], ["Stopped", STOPPED[r.reason] || r.reason], ["Sweeps", big(r.sweeps)], ["Changes made", big(r.changes)], ["Mean degree", num(r.mean_degree, 3)], ["Pieces", r.pieces], ["Curvature", num(r.curvature, 3)],
     ...["d_s", "d_V", "d_B", "d_w"].map((p) => [p, r.probes[p].valid ? num(r.probes[p].value) : refusal(r.probes[p].refusal)]), ...(r.cubes ? [["Cubes", `${r.cubes.cubes} of ${run.n}`]] : []), ["Engine time", span(r.cpu_run)], ["Probe time", span(r.cpu_probes)], ...Object.entries(r.by_engine).filter(([, v]) => v.changes).map(([k, v]) => [k.replace(/-\d+$/, ""), `${big(v.changes)} changes, ${span(v.changing_seconds)}`])]

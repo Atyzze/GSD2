@@ -74,9 +74,29 @@ The law **Degree 4, colder with size** is the control's energy at β = 1.15 (3.5
 - **Only ratios count.** Square, overlap and anchor all doubled is exactly half the temperature, so one of the four numbers is always redundant. Where terms are searched together, the overlap is the unit.
 - **The engines** are GSD's, called directly (`lab/trial.py`), with the same moves at the same chances. A cooling is a staircase of 24 short stretches at a fixed temperature. GSD uses its fastest engine for this law only from β 3.75 up; the lab uses it at any temperature, after `tools/check_draws.py` found the chance of every move the same as in GSD's reference engine. These trials use random numbers of their own, so a seed here is not the run of the same seed on the Compare page.
 
+## Custom Hamiltonian
+
+The fifth tab is GSD's law card and its editor. It opens on the known degree-4 law; "Start from" puts any other law of the lab on it, and "Open a file" one that GSD or this page saved. Press or drag a part of the card to change it: any of GSD's terms and how each goes with N, where and how moves are tried, and the temperature. **Keep it and run** keeps the law under GSD's own hash of it and starts its seeds, which stand on the Compare page beside the others.
+
+**The temperature can follow the size of the graph.** Press the thermometer and choose how. β is then the one at 256 nodes, and the page shows the β of every size:
+
+| | β at N nodes | in the law's file, `dynamics.beta_scale` |
+|---|---|---|
+| + r × ln(N/256) | β + r ln(N/256) | `{"scale": "plus_log_N", "r": 0.593}` |
+| × (N/256)^p | β (N/256)^p | `{"scale": "power", "p": 0.14}` |
+| × ln N / ln 256, and its inverse | β ln N / ln 256 | `log_N`, `inv_log_N` |
+| × 256/N, × √(256/N) | β 256/N | `inv_N`, `inv_sqrt_N` |
+
+The ratio is typed as r or p, or as what four times the nodes do to β. For a law with the control's energy the page also says at which β a sheet of each size melts, and warns where the law is warmer than that. "Temperature by size" under Optimizations has a button that puts the line it measured on the card.
+
+A coupled law is a law of its own, with its own hash. GSD reads the same file from its pull request 220 on, and the same seed gives the same graph there. Where GSD knows no lowest energy for a law, its runs end by GSD's own rule instead of at the floor.
+
 ## The laws
 
-All are `anchor (d-k)^2 - square [ind] + overlap [pairs of squares on a link]`, at beta 4 (but for the third row), with GSD's 42.5% add, 42.5% delete, 15% swap.
+These five come with the lab.
+
+
+The energy of all is `anchor (d-k)^2 - square [ind] + overlap [pairs of squares on a link]`, at beta 4 (but for the third row), with GSD's 42.5% add, 42.5% delete, 15% swap.
 
 | Law | k | anchor | square | overlap | Aims at |
 |---|---|---|---|---|---|
@@ -107,15 +127,19 @@ Your runs: `lab.sqlite` (results and last graphs), `films/` and `states/` (where
 ## Newer GSD builds
 
 ```fish
-python3 tools/vendor_gsd.py ~/path/to/GSD   # copy the engines and probes anew
-python3 tools/check_vendored.py             # is gsd/ still what was copied?
-uv run python tools/check_draws.py          # are the engines under the Optimizations page exact?
+python3 tools/vendor_gsd.py ~/path/to/GSD          # copy the engines, the probes and the law card anew
+python3 tools/vendor_gsd.py --card ~/path/to/GSD   # the law card alone
+python3 tools/check_vendored.py                    # are gsd/ and web/card/ still what was copied?
+uv run python tools/check_custom.py                # are custom laws GSD's own, and run at the temperature of their size?
+uv run python tools/check_draws.py                 # are the engines under the Optimizations page exact?
 ```
 
 ## Files
 
+- `lab/laws.py` holds the laws, those of the dial and any other, and how a temperature follows N.
+- `web/custom.js` is the Custom Hamiltonian tab. The card itself, `web/card/`, is GSD's own, copied unchanged (`web/card/FROM_GSD.json` has the commit).
 - `lab/study.py` plans the study and reckons its answers, `lab/trial.py` makes one trial of it, `lab/melting.py` measures where a sheet melts.
 - `run.py` starts the server (standard library only), `web/` is the page.
 - `lab/film.py` is the camera, `lab/leaning.py` reads unfinished graphs, `lab/watching.py` serves films, live view and the seed that goes first.
 - `lab/runner.py` makes one run through GSD, `lab/worker.py` is a process that makes them, `lab/bench.py` races the engines, `lab/store.py` keeps the results.
-- `gsd/` is GSD's own code, under GSD's licence (`gsd/LICENSE`). The page's font, Barlow Semi Condensed, is under the Open Font License (`web/fonts/OFL.txt`).
+- `gsd/` is GSD's own code, under GSD's licence (`gsd/LICENSE`), as is `web/card/`. The page's font, Barlow Semi Condensed, is under the Open Font License (`web/fonts/OFL.txt`).

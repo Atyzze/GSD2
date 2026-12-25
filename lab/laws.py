@@ -79,7 +79,7 @@ def _scale_problems(dynamics: dict) -> list[str]:
         return [f"beta can follow N by one of {', '.join(BETA_SCALES)}"]
     number, most = BETA_NUMBERS.get(name, (None, 0))
     if set(given) != {"scale", *([number] if number else [])}:
-        return [f"{name} needs {f'the number {number}' if number else 'no number'} and nothing else"]
+        return [f"{name} needs the number {number} and nothing else" if number else f"{name} takes no number"]
     if number and (isinstance(given[number], bool) or not isinstance(given[number], (int, float)) or not abs(given[number]) <= most):
         return [f"{number} lies between {-most:g} and {most:g}"]
     ends = {n: beta_at(dynamics, n) for n in BETA_SIZES}
@@ -203,14 +203,14 @@ def checked(given: dict) -> dict:
     return out
 
 
-def floor(law: dict) -> float | None:
-    """The lowest energy a node can have under the law, by GSD's own reckoning (research/degree_screen.py). None where it is not known, or not the same at every size."""
+def floor(law: dict, n: int | None = None) -> float | None:
+    """The lowest energy a node can have under the law, by GSD's own reckoning (research/degree_screen.py). None where it is not known; without a size, also where it is not the same at every one."""
     from graph_scale_dynamics.research import degree_screen
-    if any(term["coeff"]["scale"] != "one" for term in spec(law)["terms"]):
+    if n is None and any(term["coeff"]["scale"] != "one" for term in spec(law)["terms"]):
         return None
     try:
         with degree_screen.chords_counted():
-            return degree_screen.floor_per_node(spec(law), 1024)
+            return degree_screen.floor_per_node(spec(law), n or 1024)
     except (ArithmeticError, KeyError, TypeError, ValueError):
         return None
 

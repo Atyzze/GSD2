@@ -122,7 +122,7 @@ class Lab(Watching):
         except (TypeError, KeyError, ValueError) as wrong:
             return {"problems": [part for part in str(wrong).split("; ") if part]}
         mark = laws.whole_name(law)
-        return {"problems": [], "law": mark, "here": next((one["id"] for one in self.laws() if laws.fingerprint(one) == mark), None), "floor": laws.floor(law), "betas": {str(n): laws.at_size(law, n)["beta"] for n in laws.RUNGS},
+        return {"problems": [], "law": mark, "here": next((one["id"] for one in self.laws() if laws.fingerprint(one) == mark), None), "floor": laws.floor(law), "floors": {str(n): laws.floor(law, n) for n in laws.RUNGS}, "betas": {str(n): laws.at_size(law, n)["beta"] for n in laws.RUNGS},
                 "frozen": laws.is_frozen(law), "melts": {str(n): round(laws.melting(n), 2) for n in laws.RUNGS} if laws.makes_sheets(law) else None}
 
     def keep_law(self, given: dict) -> dict:
@@ -493,8 +493,8 @@ class Lab(Watching):
         cubes = [result["cubes"]["cubes_a_node"] for result in results if result.get("cubes")]
         there = [result for result in results if result["reached"]]
         return {"law": cell["law"], "n": n, "asked": cell["asked"], "runs": len(results), "going": len(going), "reached": len(there), "ends": order,
-                "points": [{"id": row["id"], "seed": row["seed"], "above": round((result["above"] or 0.0) / n, 5), "end": result["end"], "cpu": result["cpu_run"], "sweeps": result["sweeps"]} for row, result in cell["runs"]]
-                + [{"id": row["id"], "seed": row["seed"], "above": round(goes["above"] or 0.0, 5), "end": "still going", "cpu": goes["cpu"], "sweeps": goes["sweeps"], "going": True, "looks": goes.get("looks", leaning.OPEN), "share": goes.get("share", 0), "running": row["status"] == "running", "first": row["first"] > 0} for row, goes in cell["going"]],
+                "points": [{"id": row["id"], "seed": row["seed"], "above": None if result["above"] is None else round(result["above"] / n, 5), "end": result["end"], "cpu": result["cpu_run"], "sweeps": result["sweeps"]} for row, result in cell["runs"]]
+                + [{"id": row["id"], "seed": row["seed"], "above": None if goes["above"] is None else round(goes["above"], 5), "end": "still going", "cpu": goes["cpu"], "sweeps": goes["sweeps"], "going": True, "looks": goes.get("looks", leaning.OPEN), "share": goes.get("share", 0), "running": row["status"] == "running", "first": row["first"] > 0} for row, goes in cell["going"]],
                 "above_middle": middle([*(result["above"] / n for result in results if result["above"] is not None), *(goes["above"] for goes in going)], 5),
                 "cpu_middle": middle([*(result["cpu_run"] for result in results), *(goes["cpu"] for goes in going)], 2), "cpu_floor_middle": middle([result["cpu_run"] for result in there], 2),
                 "cpu_total": round(sum(result["cpu_run"] + result["cpu_probes"] for result in results) + sum(goes["cpu"] for goes in going), 1), "sweeps_middle": middle([one["sweeps"] for one in (*results, *going)], 0),
@@ -535,7 +535,7 @@ class Lab(Watching):
             if row["result"] is None:
                 goes = json.loads(row["goes"])
                 sheet.writerow([row["id"], row["law"], laws.formula(law), laws.at_size(law, row["n"])["beta"], row["n"], row["seed"], row["start"], row["engine"], row["sweeps"] or "", goes["sweeps"], "still going", 0, "still going", goes["energy_a_node"], goes["floor_a_node"],
-                                round((goes["above"] or 0.0) * row["n"], 6), goes["mean_degree"], "", "", goes["changes"], goes["cpu"]])
+                                "" if goes["above"] is None else round(goes["above"] * row["n"], 6), goes["mean_degree"], "", "", goes["changes"], goes["cpu"]])
                 continue
             result = json.loads(row["result"])
             sheet.writerow([row["id"], row["law"], laws.formula(law), laws.at_size(law, row["n"])["beta"], row["n"], row["seed"], row["start"], row["engine"], row["sweeps"] or "", result["sweeps"], result["reason"], int(result["reached"]), result["end"], result["energy_a_node"],
