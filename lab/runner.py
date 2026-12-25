@@ -56,31 +56,33 @@ def best_base() -> str:
     return next(name for name in ("vector", "base_asm", "c", "rust", "python") if R.ENGINES[name].reference or (R.cpu_runs(name) and R._rust_available(name)))
 
 
-def _over(name: str, contract: str | None):
-    """GSD's own way to run an engine (quiet_phase.over, engine_registry.simulate_of), with the camera between."""
+def _over(name: str, contract: str | None, runs_as: str | None = None):
+    """GSD's own way to run an engine (quiet_phase.over, engine_registry.simulate_of), with the camera between. A law whose beta follows N runs under its own name (`runs_as`), from which GSD takes its random numbers."""
     runner, draws = R.runner_of(name)
     runner = Filmed(runner)
     if contract is not None:
         runner = P.QuietPhase(runner, contract)
 
     def run_simulation(candidate_spec: dict, n: int, seed: int, **given) -> dict:
+        if runs_as is not None:
+            given.setdefault("identity_fingerprint", runs_as)
         return E.run_simulation(candidate_spec, n, seed, chain_runner=random_sources.runner_for(seed, runner, draws, name), **given)
     return run_simulation
 
 
-def simulate_with(engine: str, policy: dict):
+def simulate_with(engine: str, policy: dict, runs_as: str | None = None):
     """(simulate, policy): the engine asked for, and the policy with or without the engines that make no refused move."""
     quiet_engines.MAKERS = ALL_MAKERS
     if engine == "auto":
-        return _over(best_base(), P.DRAWN), dict(policy, quiet_phase=P.DRAWN)
+        return _over(best_base(), P.DRAWN, runs_as), dict(policy, quiet_phase=P.DRAWN)
     if engine == "quiet":
         quiet_engines.MAKERS = ()
-        return _over(best_base(), P.SOONER), dict(policy, quiet_phase=P.SOONER)
+        return _over(best_base(), P.SOONER, runs_as), dict(policy, quiet_phase=P.SOONER)
     if engine not in R.ENGINES:
         raise ValueError(f"no engine is named {engine}")
     if not R.ENGINES[engine].reference and not (R.cpu_runs(engine) and R._rust_available(engine)):
         raise ValueError(f"{engine} does not run on this machine")
-    return _over(engine, None), {key: value for key, value in policy.items() if key not in ("quiet_phase", "run_report")}
+    return _over(engine, None, runs_as), {key: value for key, value in policy.items() if key not in ("quiet_phase", "run_report")}
 
 
 def ended_there(state: dict | None, end: AtTheFloor, n: int) -> dict:
@@ -131,17 +133,18 @@ def thinned(rows: list[dict], n: int) -> list[list[float]]:
     return out
 
 
-def name_of_the_end(law: dict, n: int, reached: bool, sheet: dict, cube: dict | None, near: str | None = None) -> str:
-    """One short word for how a run ended, so a hundred of them can be counted."""
-    if not reached:
+def name_of_the_end(law: dict, n: int, reached: bool, sheet: dict, cube: dict | None, near: str | None = None, floor: float | None = 0.0) -> str:
+    """One short word for how a run ended, so a hundred of them can be counted. Where no floor is known for the law, what it settled as is read all the same."""
+    if not reached and (floor is not None or near):
         return near or "above the floor"
-    if cube is not None and int(law["k"]) == 6:
+    where = "settled" if floor is None else "floor"
+    if cube is not None and law["k"] == 6 and (floor is not None or cube.get("space")):
         return cube.get("space") or "floor, no 3D space"
     if sheet.get("closed") is None:
-        return "floor, sheet not read"
+        return f"{where}, sheet not read"
     if not sheet["closed"]:
-        return "floor, no closed sheet"
-    if int(law["k"]) == 3 and all(one.get("nodes") == 8 for one in sheet["sheets"]):
+        return f"{where}, no closed sheet"
+    if law["k"] == 3 and all(one.get("nodes") == 8 for one in sheet["sheets"]):
         return "cube" if n == 8 else f"{n // 8} cubes"
     names: dict[str, int] = {}
     for one in sheet["sheets"]:
@@ -210,7 +213,7 @@ def result_of(job: dict, law: dict, spec: dict, policy: dict, *, envelope: dict 
     if reached and sheet.get("closed") is None and len(edges) <= 3 * n:
         found = closed_sheets.pieces(n, edges)
         sheet = {"closed": all(one["sheet"] for one in found), "pieces": len(found), "sheets": [{"nodes": one["nodes"], **(one["sheet"] or {})} for one in found[:8]], "words": closed_sheets.words_of([one["sheet"] for one in found])}
-    cube = C.read(n, edges) if int(law["k"]) == 6 else None
+    cube = C.read(n, edges) if law["k"] == 6 else None
     kappa = curvature_of(n, edges)
     if envelope is not None:
         metrics, _curves = analyze_one_shot_envelope(envelope, seed=seed)
@@ -230,8 +233,8 @@ def result_of(job: dict, law: dict, spec: dict, policy: dict, *, envelope: dict 
     engines = {name.split(",")[0].removeprefix("gsd-"): row for name, row in said["quiet"].items()}
     lowest_seen = min([energy, *(float(row["energy"]) for row in rows)]) / n
     return {"reason": reason, "classed": classed, "settled_how": how, "sweeps": sweeps, "energy": energy, "energy_a_node": round(energy / n, 6), "floor_a_node": None if floor is None else round(floor / n, 6),
-            "above": above, "reached": bool(reached), "lowest_seen": round(lowest_seen, 6), "end": name_of_the_end(law, n, reached, sheet, cube, ladders_of(n, edges) if int(law["k"]) == 3 and not reached else None), "sheet": sheet, "cubes": cube, "probes": probes, "curvature": kappa,
-            "edges": len(edges), "mean_degree": round(2 * len(edges) / n, 4), "right_degree": round(sum(d == int(law["k"]) for d in degrees) / n, 4),
+            "above": above, "reached": bool(reached), "lowest_seen": round(lowest_seen, 6), "end": name_of_the_end(law, n, reached, sheet, cube, ladders_of(n, edges) if law["k"] == 3 and not reached else None, floor), "sheet": sheet, "cubes": cube, "probes": probes, "curvature": kappa,
+            "edges": len(edges), "mean_degree": round(2 * len(edges) / n, 4), "right_degree": None if law["k"] is None else round(sum(d == int(law["k"]) for d in degrees) / n, 4),
             "pieces": sheet.get("pieces") or _pieces(n, edges), "changes": sum(int((chain.get("accepted") or {}).get(kind) or 0) for kind in ("add", "delete", "swap")),
             "cpu_run": round(cpu, 3), "cpu_probes": round(probing, 3), "by_engine": engines, "left_out": said.get("left_out"), "lab_build": BUILD, "curve": thinned(rows, n)}, edges
 
@@ -282,9 +285,10 @@ def to_the_floor(go, spec: dict, policy: dict, *, resume: dict | None, on_chunk)
 
 def run(job: dict, *, tell=None, looks=None, stop_file: Path | str | None = None, state: dict | None = None) -> tuple[dict, list]:
     """job: law, n, seed, start, engine, until ("floor", or "gsd" for GSD's own rule), sweeps (0: no limit), seconds (0: none). Raises Stopped, with the state to go on from, where the stop file appears."""
-    law, n, seed = job["law"], int(job["n"]), int(job["seed"])
+    n, seed = int(job["n"]), int(job["seed"])
+    law, began_as = laws.as_begun(job["law"], n, state)
     spec = laws.spec(law)
-    simulate, policy = simulate_with(str(job.get("engine") or "auto"), policy_of(n, str(job.get("start") or "empty")))
+    simulate, policy = simulate_with(str(job.get("engine") or "auto"), policy_of(n, str(job.get("start") or "empty")), law.get("runs_as"))
     sweeps, seconds = in_doublings(int(job.get("sweeps") or 0)), float(job.get("seconds") or 0)
     policy["probe_share_along"] = 0.0
     P.LONGEST, P.LONGEST_DRAWN = (sweeps * n, sweeps * n) if sweeps else (LAST_MOVE, LAST_MOVE)
@@ -301,7 +305,7 @@ def run(job: dict, *, tell=None, looks=None, stop_file: Path | str | None = None
         return before + time.process_time() - cpu
 
     def on_chunk(found: dict) -> None:
-        held["state"] = dict(found, cpu_before=spent(), effort=P.SPENT.said())
+        held["state"] = dict(found, cpu_before=spent(), effort=P.SPENT.said(), **({"began_as": began_as} if began_as else {}))
         if CAMERA.on:
             film_the_end(held["state"], last=False)
         if tell is not None:

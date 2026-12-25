@@ -9,7 +9,9 @@ graph had one of the usual looks, 78% to 86% led to a torus, whichever look it w
 """
 from __future__ import annotations
 
+from . import laws
 from .cubes import _near, cubes_of, squares_of
+from graph_scale_dynamics.engine import engine as E
 
 OPEN = "no shape yet"
 ENOUGH = 0.5  # of a piece's nodes must be right before a shape is named
@@ -36,6 +38,8 @@ class _Joined:
 
 def energy_of(law: dict, n: int, edges, squares=None, adj=None) -> float:
     """As GSD reckons it: only squares without a diagonal are rewarded, but on the overlap of a link every square counts, also one with a diagonal. (Checked against GSD's own configuration_energy by tools/check_draws.py.)"""
+    if "anchor" not in law:  # a law with other terms: GSD's own count of them
+        return float(E.configuration_energy(laws.spec(law), n, sorted((min(a, b), max(a, b)) for a, b in edges)))
     adj = adj or _near(n, edges)
     count = len(squares_of(adj)) if squares is None else len(squares)
     pairs = 0
@@ -145,7 +149,7 @@ def patches(squares) -> list[dict]:
 
 def read(n: int, edges, law: dict) -> dict:
     """{"looks": a short name, "share": the nodes that are right, "pieces", "energy", "words"}"""
-    k, adj = int(law["k"]), _near(n, edges)
+    k, adj = law["k"], _near(n, edges)
     squares = list(squares_of(adj).values())
     energy = energy_of(law, n, edges, squares, adj)
     of = pieces_of(n, edges)
@@ -154,6 +158,8 @@ def read(n: int, edges, law: dict) -> dict:
     for piece in of:
         size[piece] += 1
     said = {"energy": energy, "pieces": count}
+    if k is None:
+        return {**said, "looks": OPEN, "share": 0.0, "words": "no term of this law asks for a number of links at a node, so no node is told to be right"}
     if k == 6:
         cubes = len(cubes_of(adj, squares_of(adj)))
         return {**said, "looks": OPEN, "share": round(min(1.0, cubes / n), 4), "words": f"{cubes} cubes, of {n} in a 3D grid"}
