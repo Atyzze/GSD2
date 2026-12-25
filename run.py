@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="GSD dial lab: grow, watch and compare the shapes of known laws on GSD's own engines")
+    parser = argparse.ArgumentParser(description="GSDv2, the GSD dial lab: grow, watch and compare the shapes of known laws on GSD's own engines")
     parser.add_argument("--port", type=int, default=8770)
     parser.add_argument("--host", default="127.0.0.1", help="the address to listen on (0.0.0.0 for the local network)")
     parser.add_argument("--allow-host", action="append", default=[], help="another name this machine may be asked by, as in your browser's address bar")

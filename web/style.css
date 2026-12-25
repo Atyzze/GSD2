@@ -4,14 +4,14 @@
 @font-face{font-family:"Barlow SC";src:url(fonts/barlow-semi-condensed-latin-700-normal.woff2) format("woff2");font-weight:700;font-display:swap}
 :root{color-scheme:light;--ground:#e6ecec;--panel:#fbfcfc;--sunk:#eef3f3;--ink:#13242c;--soft:#50656f;--line:#c9d5d8;--rest:#a9b8bd;--good:#087a1c;--bad:#b92b2c;--focus:#257de0;
 --k0:#a9b8bd;--k1:#257de0;--k2:#ea6a26;--k3:#0b9c86;--k4:#a03fb0;--k5:#8d7a12;--k6:#d14a86;
---d3:#0b9c86;--d4:#257de0;--d5:#ea6a26;--d6:#a03fb0;--own:#7a6a2a}
+--d3:#0b9c86;--d4:#257de0;--d4n:#5b52c4;--d5:#ea6a26;--d6:#a03fb0;--own:#7a6a2a}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .stack i:not(.open){color:#0d1b22}}
 @media (prefers-color-scheme:dark){:root:where(:not([data-theme=light])){color-scheme:dark;--ground:#101e25;--panel:#1a2c35;--sunk:#14242c;--ink:#e7eff1;--soft:#9db1b9;--line:#30464f;--rest:#5d747e;--good:#3cc552;--bad:#f07a7a;--focus:#4a9cf5;
 --k0:#5d747e;--k1:#4a9cf5;--k2:#e76624;--k3:#00a888;--k4:#c06ad6;--k5:#b39b1f;--k6:#e0609a;
---d3:#00a888;--d4:#4a9cf5;--d5:#e76624;--d6:#c06ad6;--own:#c9b458}}
+--d3:#00a888;--d4:#4a9cf5;--d4n:#9a90f0;--d5:#e76624;--d6:#c06ad6;--own:#c9b458}}
 :root[data-theme=dark]{color-scheme:dark;--ground:#101e25;--panel:#1a2c35;--sunk:#14242c;--ink:#e7eff1;--soft:#9db1b9;--line:#30464f;--rest:#5d747e;--good:#3cc552;--bad:#f07a7a;--focus:#4a9cf5;
 --k0:#5d747e;--k1:#4a9cf5;--k2:#e76624;--k3:#00a888;--k4:#c06ad6;--k5:#b39b1f;--k6:#e0609a;
---d3:#00a888;--d4:#4a9cf5;--d5:#e76624;--d6:#c06ad6;--own:#c9b458}
+--d3:#00a888;--d4:#4a9cf5;--d4n:#9a90f0;--d5:#e76624;--d6:#c06ad6;--own:#c9b458}
 *{box-sizing:border-box}
 html{font:400 16px/1.45 "Barlow SC","Avenir Next Condensed","Noto Sans",system-ui,sans-serif;background:var(--ground);color:var(--ink);font-variant-numeric:tabular-nums}
 body{margin:0;min-height:100vh}
@@ -27,7 +27,7 @@ input,select{background:var(--panel);border:1px solid var(--line);border-radius:
 code{font:inherit;font-weight:600}
 .top{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1.6rem;padding:.7rem 1.4rem;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5}
 .top h1{font-size:1.3rem;font-weight:700;letter-spacing:-.01em;white-space:nowrap}
-.top h1 span{font-size:.95rem;font-weight:400;letter-spacing:0;color:var(--soft);margin-left:.35rem}
+.top h1 small{font-size:.95rem;font-weight:400;letter-spacing:0;color:var(--soft);margin-left:.25rem}
 .top nav{display:flex;gap:1.1rem}
 .top nav a{color:var(--soft);text-decoration:none;font-weight:500;padding:.25rem 0;border-bottom:3px solid transparent}
 .top nav a[aria-current]{color:var(--ink);border-color:var(--ink)}
@@ -252,3 +252,14 @@ dialog::backdrop{background:rgb(8 18 24/.72)}
 .quads figure{margin:0;min-width:0}
 .quads figcaption span{display:block;color:var(--soft);font-size:.9rem;line-height:1.3}
 .answer td:nth-child(4n+2),#st-temp table.plain td:nth-child(2){min-width:13rem}
+
+.what{margin:0 0 1rem}
+.studyhead [hidden]{display:none}
+.what button{font-size:1rem}
+svg .size{fill:none;stroke-width:2.2}
+svg .melt{stroke:var(--k1);stroke-width:2;fill:none}
+svg .best{stroke:var(--k2);stroke-width:2;fill:none;stroke-dasharray:7 5}
+svg .zone{fill:var(--k1);opacity:.07}
+.warm{color:var(--bad)}
+.studyhead select{max-width:min(100%,calc(100vw - 7rem))}
+.studyhead label{min-width:0}

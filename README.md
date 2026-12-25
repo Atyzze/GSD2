@@ -1,4 +1,4 @@
-# GSD dial lab
+# GSDv2, the GSD dial lab
 
 One known Hamiltonian at a time, many seeds: grow them from the empty graph, watch every one of them do it, and count what they turn into. It is a code base of its own beside [Atyzze/GSD](https://github.com/Atyzze/GSD). GSD searches for laws; this explores one. The engines, the law and the probes are GSD's own code, copied unchanged into `gsd/` (`gsd/VENDORED.json` has the commit and the hash of every file).
 
@@ -12,7 +12,7 @@ uv run python run.py
 
 Then open http://127.0.0.1:8770. It needs Python 3.12 or newer and a C compiler (`cc`, `gcc` or `clang`); uv fetches numpy and scipy. GSD's engines are built on first use, into `gsd/var/engines/`.
 
-**It starts from nothing.** No results come with it and it looks for none. The first start asks for 100 seeds of each of the four laws at 64, 256, 1,024 and 4,096 nodes and begins to compute; the page fills as they end. Everything it shows was made on this machine, in this folder's `data/`, which git ignores.
+**It starts from nothing.** No results come with it and it looks for none. The first start asks for 100 seeds of each law at 64, 256, 1,024 and 4,096 nodes and begins to compute; the page fills as they end. (The control only at 64 and 256: at its β of 4 a sheet of 1,024 nodes melts. "Degree 4, colder with size" takes its place there.) Everything it shows was made on this machine, in this folder's `data/`, which git ignores.
 
 Ctrl+C saves the runs under way. At the next start they wait for a press on **Go on**, and then go on from the same move. To update: Ctrl+C, `git pull`, start again; your runs stay. The lab's build number (`BUILD_NUMBER`) stands beside its name on the page and is kept with every result.
 
@@ -31,7 +31,7 @@ The Rust engine is the only one that needs a step of its own: `tools/build_rust.
 - **Films.** Every run is filmed from the empty graph on: 24 frames for each tenfold of sweeps (12 above 1,024 nodes), each the exact graph at that moment. Filming changes no move. On the page a film plays, rests four seconds and plays again, while the shape keeps turning. Drag to turn it yourself, scroll to come nearer, press or drag on the line under it to go to a moment.
 - **Where nodes sit is only drawing.** Links pull and nodes push, and as the last graph fills in, each node is drawn to its place in it, so the shape opens instead of ending in a tangle. Which links exist at each moment is the run.
 - **Run this seed first.** It gets a core at once, takes no turns and gives way to nobody until it ends. The run it displaces is saved and goes on later. While the queue is paused, only seeds put first run. "Live" shows its graph as it is now, about three times a second.
-- **Two rooms.** *At the lowest energy* holds seeds that ended with an energy equal to the lower bound of the law, so no graph can go lower. *Still on their way* holds the rest, with what each looks like so far. A run ends once it has rested at the lowest energy, so a finished shape can stand there for a moment longer; the page says so where it does, and such a run goes before the others that wait. Both show one seed of each type first, then a second of each, as many as fit.
+- **Two rooms.** *At the lowest energy* holds seeds that ended with an energy equal to the lower bound of the law, so no graph can go lower. *Still on their way* holds the rest, with what each looks like so far. A run ends on the move that gets it there. Both show one seed of each type first, then a second of each, as many as fit.
 
 ### What a seed "looks like so far"
 
@@ -51,28 +51,46 @@ None of these looks tells much more than the 80.4% of all seeds does, and a torn
 
 ## Optimizations
 
-The fourth tab asks one question about the degree-4 law: which setting makes its final state soonest, and how far can each term be moved before no torus or Klein bottle forms any more? N = 64 and 256, from the empty and a random start, always target degree 4. Press **Start the study**; while it runs, the ordinary runs give way to it. It can be paused, stopped with the lab and gone on with at any time.
+The fourth tab holds two studies of the degree-4 law; the switch at its top chooses. Press **Start the study**; while it runs, the ordinary runs give way to it. It can be paused, stopped with the lab and gone on with at any time: a trial under way goes on from the same move.
 
-1. **Temperature.** Nine fixed temperatures, then finer steps around the best. Then cooling profiles: from hot to cold once, or again and again. The best of each meet on fresh seeds that had no say in choosing them.
-2. **The other terms.** Square, overlap, anchor and swap share, each alone up and down; then all together, with the temperature; then one setting for both sizes. Every winner is run again on fresh seeds.
-3. **Breaking points.** From the law as it is, each term alone is moved up and down until some seed no longer ends as a lasting torus or Klein bottle.
+### Temperature by size
+
+A larger graph has more ways to be disordered, so its sheets melt sooner, and it has to be grown colder. The lab couples the two:
+
+**β(N) = 0.9 + 0.55 ln N**, which is 3.19, 3.95, 4.71 and 5.47 at N = 64, 256, 1,024 and 4,096: 0.76 more for every four times the nodes. The law **Degree 4, colder with size** runs at it.
+
+It goes down the middle of the flat valley in which every seed closes soonest: β 3.0 to 3.6 at N = 64, 3.8 to 4.1 at N = 256. Warmer than the valley sheets soon melt; colder, every step that costs energy takes longer. The valley gets narrower with N. The coupled β lies 7 to 16% above the melting β of each size measured so far (2.74, 3.00, 3.34, 3.53, 4.40 and 4.86 at 64, 100, 144, 256, 1,024 and 4,096 nodes; the last one the least sure).
+
+The study checks this on your machine, at three sizes:
+
+1. **A little warmer or colder**: seeds at 0.88 to 1.25 times the coupled β.
+2. **Cooling instead**: the same five profiles at every size, told by that size's coupled β and by the time a sheet takes there. The best of them then meets the coupled β on fresh seeds that had no say in choosing it. Only that decides: the best of many profiles on a few seeds always looks better than it is.
+3. The same two steps at N = 1,024, where a seed takes many minutes.
+4. **Where a sheet melts** (`lab/melting.py`), at 64 to 4,096 nodes. Not by waiting for it: the free energies of the two states are set against each other. The sheet's is known, 4 below zero a node and about n!/8n ways to name each folding. That of the disordered state is the count of random graphs with four links a node, which is known too, less the area under its mean energy from infinite heat down to that β, which is measured. Where the two are level, the sheet melts. Section 6 of GSD's paper sets the sheet against a wholly random graph, which gives a bound; this sets it against the state that runs really pass through.
+
+### The other terms
+
+1. **Fixed temperatures** at N = 64 and 256: nine, then finer steps around the best.
+2. **Square, overlap, anchor and swap share**, each alone up and down; then all together, with the temperature. Every winner is run again on fresh seeds.
+3. **Breaking points.** From the law as it is, each term alone is moved up and down until some seed no longer ends as a torus or Klein bottle.
 4. **Map.** Temperature against square reward, and against the anchor.
 
-What its numbers mean:
+### What the numbers mean
 
-- **Sweeps to the final state** is the mean: all sweeps the seeds of a setting spent, divided by the sheets they made. A seed may use 3e8 sweeps at N = 64 and 2e10 at N = 256, some thirty times what the law as it is needs, and a fixed amount of work. "Every seed" means every seed within that budget.
-- **The final state** is the first perfect sheet: every node with four links, every link in exactly two squares, every piece a torus or Klein bottle by GSD's own sheet reader. It is found to the move. A setting only counts where the sheet then stands at least 90% of the time.
+- **Sweeps to the final state** is the mean: all sweeps the seeds of a setting spent, divided by the sheets they made. A seed may use a fixed amount of work, some thirty times what most need. "Every seed" means every seed within that budget.
+- **The final state** is the first perfect sheet: every node with four links, every link in exactly two squares, every piece a torus or Klein bottle by GSD's own sheet reader. It is found to the move, and there the trial ends.
 - **Only ratios count.** Square, overlap and anchor all doubled is exactly half the temperature, so one of the four numbers is always redundant. Where terms are searched together, the overlap is the unit.
 - **The engines** are GSD's, called directly (`lab/trial.py`), with the same moves at the same chances. A cooling is a staircase of 24 short stretches at a fixed temperature. GSD uses its fastest engine for this law only from β 3.75 up; the lab uses it at any temperature, after `tools/check_draws.py` found the chance of every move the same as in GSD's reference engine. These trials use random numbers of their own, so a seed here is not the run of the same seed on the Compare page.
 
 ## The laws
 
-All are `anchor (d-k)^2 - square [ind] + overlap [pairs of squares on a link]`, at beta 4, with GSD's 42.5% add, 42.5% delete, 15% swap.
+All are `anchor (d-k)^2 - square [ind] + overlap [pairs of squares on a link]`, at beta 4 (but for the third row), with GSD's 42.5% add, 42.5% delete, 15% swap.
 
 | Law | k | anchor | square | overlap | Aims at |
 |---|---|---|---|---|---|
 | Degree 3 | 3 | 5 | 6 | 1 | separate cubes |
 | Degree 4, the control | 4 | 5 | 6 | 1 | tori and Klein bottles (your `a283415b`) |
+| Degree 4, colder with size | 4 | 5 | 6 | 1 | the same, at a beta that follows N |
 | Degree 5 | 5 | 5 | 6 | 1 | negatively curved sheets |
 | Degree 6 | 6 | 10 | 14 | 1 | flat 3D space |
 
@@ -81,7 +99,7 @@ All are `anchor (d-k)^2 - square [ind] + overlap [pairs of squares on a link]`, 
 ## What a run is
 
 1. GSD's `one_shot.run_one_shot`, under study 204's policy for that size (`lab/policies.json`, written by GSD's own `one_shot_policy`), with its quiet phase `gsd-quiet-phase-3`: a plain engine for the first 1,000 sweeps, then the engine without refused moves that fits.
-2. There is no sweep limit. A run goes on until it rests on the floor, the lowest energy any graph can have under its law. This also carries it past the place where GSD's own rule stops, a long level stretch of energy above the floor. "By GSD's own rule" on the Run page brings that rule back, and "Set limits" adds a limit in sweeps or seconds. The one ceiling left is the engines' own move counter, 2^52 moves (7e13 sweeps at N=64).
+2. There is no sweep limit. **A run ends on the very move that reaches the lowest energy any graph can have under its law**, and that graph is the one that is read and named. The lab sees every accepted move, between GSD and its engines (`Floor` in `lab/film.py`), without changing GSD's code. What the shape would do if the run went on is not computed. "By GSD's own rule" on the Run page brings back GSD's way, which rests there a while, and "Set limits" adds a limit in sweeps or seconds. The one ceiling left is the engines' own move counter, 2^52 moves (7e13 sweeps at N=64).
 3. GSD's four dimension probes, its sheet reader and its curvature probe read the last graph.
 
 Runs take turns, so that one slow run never blocks the rest: half a minute each, then a minute, then two, and so on. One that stands at the lowest energy gets three times as long, and the next free core if it had to stop there. A run always goes on from the move it was saved at. Among runs that had as many turns, the ones you asked for last go first.
@@ -104,7 +122,7 @@ uv run python tools/check_draws.py          # are the engines under the Optimiza
 
 ## Files
 
-- `lab/study.py` plans the study and reckons its answers, `lab/trial.py` makes one trial of it.
+- `lab/study.py` plans the study and reckons its answers, `lab/trial.py` makes one trial of it, `lab/melting.py` measures where a sheet melts.
 - `run.py` starts the server (standard library only), `web/` is the page.
 - `lab/film.py` is the camera, `lab/leaning.py` reads unfinished graphs, `lab/watching.py` serves films, live view and the seed that goes first.
 - `lab/runner.py` makes one run through GSD, `lab/worker.py` is a process that makes them, `lab/bench.py` races the engines, `lab/store.py` keeps the results.

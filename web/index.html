@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>GSD dial lab</title>
+<title>GSDv2</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='none' stroke='%23257de0' stroke-width='4'/%3E%3Cpath d='M16 16L23 8' stroke='%23ea6a26' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
-  <h1>GSD dial lab <span id="build"></span></h1>
+  <h1><span id="build">GSDv2</span> <small>dial lab</small></h1>
   <nav aria-label="Views">
     <a href="#compare" data-view="compare">Compare</a>
     <a href="#run" data-view="run">Run</a>
@@ -76,7 +76,7 @@
       </fieldset>
       <p class="hint" id="a-enginesaid"></p>
       <fieldset class="line"><legend>A run ends</legend>
-        <select id="a-until" aria-label="A run ends"><option value="floor">when it rests on the floor</option><option value="gsd">by GSD's own rule, also where its energy stays level</option></select>
+        <select id="a-until" aria-label="A run ends"><option value="floor">on the move that reaches the lowest energy</option><option value="gsd">by GSD's own rule, also where its energy stays level</option></select>
       </fieldset>
       <p class="hint">Runs take turns, so a slow one never blocks the rest: half a minute each, then a minute, then two, and so on, always going on from the same move. Among equals, what you asked for last goes first.</p>
       <details><summary>Set limits (there are none)</summary>
@@ -114,23 +114,31 @@
 
 <section id="view-study" class="view" hidden>
   <div class="studyhead">
-    <h2>Which setting makes a torus or Klein bottle soonest, and where does it stop working?</h2>
-    <p>Degree 4 only, from the empty and from a random start. The final state is a perfect sheet: every node with four links, every link in two squares, closed as tori and Klein bottles. Only ratios count: doubling square, overlap and anchor is the same as halving the temperature.</p>
+    <div class="pick what" id="st-what" role="group" aria-label="Which study"><button type="button" data-what="size">Temperature by size</button><button type="button" data-what="terms">The other terms</button></div>
+    <div data-study="size" hidden><h2>How cold for how many nodes?</h2>
+    <p>A larger graph has more ways to be disordered, so its sheets melt sooner and it has to be grown colder. The lab couples &beta; to N by one formula. This study checks it on this machine at three sizes, N = 64, 256 and 1,024: is a little warmer or colder sooner, and does cooling on the way beat one temperature? Last it measures where sheets of each size melt. Degree 4, the control's energy.</p></div>
+    <div data-study="terms"><h2>Which setting makes a torus or Klein bottle soonest, and where does it stop working?</h2>
+    <p>Degree 4 only, from the empty and from a random start. The final state is a perfect sheet: every node with four links, every link in two squares, closed as tori and Klein bottles. Only ratios count: doubling square, overlap and anchor is the same as halving the temperature.</p></div>
     <div class="line"><button class="go" id="st-go" type="button">Start the study</button>
       <label>Depth <select id="st-depth"></select></label>
-      <label>Sizes <select id="st-sizes"><option value="64,256">N = 64 and 256</option><option value="64">N = 64 only</option></select></label>
+      <label data-study="terms">Sizes <select id="st-sizes"><option value="64,256">N = 64 and 256</option><option value="64">N = 64 only</option></select></label>
       <label>Cores <input id="st-cores" type="number" min="1" max="256"></label>
       <button class="quiet" id="st-forget" type="button" hidden>Start over</button></div>
     <p class="said" id="st-said" role="status"></p>
     <ol class="steps" id="st-steps"></ol>
     <div id="st-failed"></div>
   </div>
+  <div data-study="size" hidden>
+  <div class="racepick"><div class="pick" id="sz-by" role="group" aria-label="What is counted"></div></div>
+  <div class="panelbox"><h2>The coupling, and what the seeds say</h2><div id="sz-answer"></div></div>
+  <div class="panelbox"><div class="plots" id="sz-plots"></div></div></div>
+  <div data-study="terms">
   <div class="panelbox"><h2 id="st-answerhead">The answer so far</h2><div id="st-answer"></div></div>
   <div class="racepick"><div class="pick" id="st-n" role="group" aria-label="Size"></div> <div class="pick" id="st-by" role="group" aria-label="What is counted"></div></div>
   <div class="panelbox"><h2>Temperature</h2><div class="plots" id="st-temp"></div></div>
   <div class="panelbox"><h2>The other terms</h2><p class="hint">Each moved alone, at the best fixed temperature of this size.</p><div class="quads" id="st-terms"></div></div>
   <div class="panelbox"><h2>Breaking points</h2><p class="hint">How far each term of the law as it is can be moved alone. The axis is in multiples of its value in the law.</p><div id="st-breaking"></div></div>
-  <div class="panelbox"><h2>Map</h2><div class="plots" id="st-map"></div></div>
+  <div class="panelbox"><h2>Map</h2><div class="plots" id="st-map"></div></div></div>
 </section>
 </main>
 <div id="tip" role="tooltip" hidden></div>

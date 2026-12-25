@@ -3,6 +3,8 @@
 Filming changes no move. The first 1,000 sweeps are made by one of GSD's plain engines, which gives its graph back only at the end of a
 stretch, so the stretch is cut into shorter ones there, as GSD itself cuts stretches at its looks. After that the graph is taken where GSD
 records a point anyway. A film is a file that only grows: a header, then frames, each one what came and went since the one before.
+
+It is also here, between GSD and its engines, that a run is stopped on the very move that reaches the lowest energy of its law: `Floor`.
 """
 from __future__ import annotations
 
@@ -12,6 +14,8 @@ import struct
 import time
 import zlib
 from pathlib import Path
+
+import numpy as np
 
 from . import laws  # noqa: F401  (puts gsd/ on the path)
 from . import leaning
@@ -111,6 +115,48 @@ def read_now(path: Path) -> dict | None:
         return None
     sweeps, count = struct.unpack_from("<dI", raw)
     return {"sweeps": sweeps, "links": struct.unpack_from(f"<{2 * count}H", raw, 12)}
+
+
+class AtTheFloor(Exception):
+    """The run has just made the move that brings it to the lowest energy its law can have. That is its end."""
+
+    def __init__(self, moves: int, edges, energy: float):
+        super().__init__("the lowest energy")
+        self.moves, self.edges, self.energy = moves, edges, energy
+
+
+class Floor:
+    """Looks at every accepted move of the engines that make no refused one, and at each cut of the plain ones."""
+
+    def __init__(self):
+        self.level = None
+
+    def set(self, level: float | None, spec: dict | None = None) -> None:
+        self.level, self.spec, self.changes, self.rows = level, spec, 0, []
+
+    def met(self, energy: float) -> bool:
+        return self.level is not None and energy <= self.level + 1e-6 * max(1.0, abs(self.level))
+
+    def stands(self, n: int, edges, last) -> float | None:
+        """Before a call of an engine: the energy of the graph it begins with. Where that is the lowest, the run ends here, at the move `last`."""
+        if self.level is None:
+            return None
+        energy = float(E.configuration_energy(self.spec, n, [(int(a), int(b)) if a < b else (int(b), int(a)) for a, b in edges]))
+        if self.met(energy):
+            raise AtTheFloor(int(last or 0), [(int(a), int(b)) for a, b in edges], energy)
+        return energy
+
+    def first(self, energy: float | None, prices) -> int | None:
+        """After a call: which of its moves was the first to reach the floor. The caller gives GSD the run up to that move only, and `stands` ends it at the next call.
+        Not at once: GSD may still turn to another engine before that move, and then the run never made it."""
+        if energy is None or not len(prices):
+            return None
+        there = np.flatnonzero(energy + np.cumsum(np.asarray(prices, dtype=float)) <= self.level + 1e-6 * max(1.0, abs(self.level)))
+        self.changes += int(there[0]) + 1 if len(there) else len(prices)
+        return int(there[0]) if len(there) else None
+
+
+FLOOR = Floor()
 
 
 class Camera:
@@ -235,6 +281,8 @@ class Filmed:
                 start = end
                 if CAMERA.due(end):
                     CAMERA.shot(end, state.edge_list, float(energy))
+                if FLOOR.met(float(energy)):
+                    raise AtTheFloor(end, list(state.edge_list), float(energy))
         finally:
             ctx.total_moves = total
         return state, energy, held["trajectory"], held["attempted"], held["proposed"], held["accepted"], held["late_change"], held["peak_edge_count"], ended
@@ -254,6 +302,8 @@ def _point(own):
             CAMERA.shot(int(move) + 1, edges, float(energy))
         if CAMERA.on:
             CAMERA.tell(int(move) + 1, edges, float(energy))
+        if FLOOR.level is not None:
+            FLOOR.rows.append({"move": int(move), "energy": float(energy), "mean_degree": 2.0 * len(edges) / int(self.ctx.n if hasattr(self, "ctx") else CAMERA.n)})
         return own(self, move, edges, energy, counts, before)
     return point
 
@@ -270,8 +320,12 @@ def _seen_lists(make):
         if stop_file is not None and last["contract"] is not None and os.path.exists(stop_file):
             return {"contract": last["contract"], "log": [], "ended": "stopped"}
         eyes = CAMERA.on and CAMERA.watching()
+        energy = FLOOR.stands(n, edges, more.get("last"))
         made = make(spec, n, edges, key, stop_file=stop_file, seconds=min(seconds, LIVE_CALL) if eyes else seconds, **more)
         last["contract"] = made["contract"]
+        there = FLOOR.first(energy, [change for _when, change, _what in made["log"]])
+        if there is not None:
+            made = dict(made, log=made["log"][:there + 1], ended="events")
         if eyes and made["log"] and time.monotonic() - CAMERA.shown > LIVE_EVERY:
             now = P.Edges(n, edges)
             for _when, _change, (kind, a, b, c, d) in made["log"]:
@@ -286,9 +340,16 @@ quiet_engines.run = _seen_lists(quiet_engines.run)
 
 def _seen_draws(make):
     def run(spec, n, edges, key, *, seconds=None, **more):
-        if seconds is None or not CAMERA.on or not CAMERA.watching():
-            return make(spec, n, edges, key, **({} if seconds is None else {"seconds": seconds}), **more)
-        made = make(spec, n, edges, key, seconds=min(seconds, LIVE_CALL), **more)
+        eyes, given = seconds is not None and CAMERA.on and CAMERA.watching(), {} if seconds is None else {"seconds": seconds}
+        if more.get("log") != "arrays":  # a question about its chances, not a stretch of a run
+            return make(spec, n, edges, key, **given, **more)
+        energy = FLOOR.stands(n, np.asarray(edges).reshape(-1, 2).tolist(), more.get("last"))
+        made = make(spec, n, edges, key, **(dict(given, seconds=min(seconds, LIVE_CALL)) if eyes else given), **more)
+        there = FLOOR.first(energy, made["arrays"][1])
+        if there is not None:  # the same call once more, to that move
+            made = dict(make(spec, n, edges, key, **{**more, "moves_to": float(made["arrays"][0][there])}), ended="events")
+        if not eyes:
+            return made
         if made.get("events") and time.monotonic() - CAMERA.shown > LIVE_EVERY:
             CAMERA.show(float(made["last"]), made["edges"])
         return made
