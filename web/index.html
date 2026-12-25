@@ -114,23 +114,30 @@
 
 <section id="view-study" class="view" hidden>
   <div class="studyhead">
-    <h2>Which setting makes a torus or Klein bottle soonest, and where does it stop working?</h2>
-    <p>Degree 4 only, from the empty and from a random start. The final state is a perfect sheet: every node with four links, every link in two squares, closed as tori and Klein bottles. Only ratios count: doubling square, overlap and anchor is the same as halving the temperature.</p>
+    <div class="pick what" id="st-what" role="group" aria-label="Which study"><button type="button" data-what="terms">Temperature and terms</button><button type="button" data-what="size">Temperature by size</button></div>
+    <div data-study="size" hidden><h2>How cold must a larger graph be?</h2>
+    <p>A larger graph has more ways to be disordered, so its sheets melt sooner. First the melting point of each size is measured from the free energy of the disordered state: warmer than that no run can end on a sheet, however long it is. Then seeds are grown at a few times that &beta;, to see which is soonest. Degree 4, the control's energy.</p></div>
+    <div data-study="terms"><h2>Which setting makes a torus or Klein bottle soonest, and where does it stop working?</h2>
+    <p>Degree 4 only, from the empty and from a random start. The final state is a perfect sheet: every node with four links, every link in two squares, closed as tori and Klein bottles. Only ratios count: doubling square, overlap and anchor is the same as halving the temperature.</p></div>
     <div class="line"><button class="go" id="st-go" type="button">Start the study</button>
       <label>Depth <select id="st-depth"></select></label>
-      <label>Sizes <select id="st-sizes"><option value="64,256">N = 64 and 256</option><option value="64">N = 64 only</option></select></label>
+      <label data-study="terms">Sizes <select id="st-sizes"><option value="64,256">N = 64 and 256</option><option value="64">N = 64 only</option></select></label>
       <label>Cores <input id="st-cores" type="number" min="1" max="256"></label>
       <button class="quiet" id="st-forget" type="button" hidden>Start over</button></div>
     <p class="said" id="st-said" role="status"></p>
     <ol class="steps" id="st-steps"></ol>
     <div id="st-failed"></div>
   </div>
+  <div data-study="size" hidden>
+  <div class="panelbox"><h2>Which temperature for which size</h2><div id="sz-answer"></div></div>
+  <div class="panelbox"><div class="plots" id="sz-plots"></div></div></div>
+  <div data-study="terms">
   <div class="panelbox"><h2 id="st-answerhead">The answer so far</h2><div id="st-answer"></div></div>
   <div class="racepick"><div class="pick" id="st-n" role="group" aria-label="Size"></div> <div class="pick" id="st-by" role="group" aria-label="What is counted"></div></div>
   <div class="panelbox"><h2>Temperature</h2><div class="plots" id="st-temp"></div></div>
   <div class="panelbox"><h2>The other terms</h2><p class="hint">Each moved alone, at the best fixed temperature of this size.</p><div class="quads" id="st-terms"></div></div>
   <div class="panelbox"><h2>Breaking points</h2><p class="hint">How far each term of the law as it is can be moved alone. The axis is in multiples of its value in the law.</p><div id="st-breaking"></div></div>
-  <div class="panelbox"><h2>Map</h2><div class="plots" id="st-map"></div></div>
+  <div class="panelbox"><h2>Map</h2><div class="plots" id="st-map"></div></div></div>
 </section>
 </main>
 <div id="tip" role="tooltip" hidden></div>

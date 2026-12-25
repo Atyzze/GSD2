@@ -30,15 +30,18 @@ const timesOf = (g) => (g ? `${g.times >= 10 ? Math.round(g.times) : g.times}\u0
 /* ---- the head: start, pause, how far */
 function drawStudyHead(st) {
   const now = st.stages.find((s) => s.is === "now"), at = st.stages.indexOf(now), done = st.size - st.left;
+  if ($("st-depth").dataset.what !== st.what) { $("st-depth").dataset.what = st.what; $("st-depth").innerHTML = Object.entries(st.depths).map(([k, d]) => `<option value="${k}">${k}: ${st.what === "size" ? `${2 * st.by_size[k][1]} seeds a setting, ${st.by_size[k][0]} melting points a size` : `up to ${big(2 * d[64][3])} seeds a setting`}</option>`).join(""); }
   if (!$("st-go").dataset.made) {
     $("st-go").dataset.made = 1;
-    $("st-depth").innerHTML = Object.entries(st.depths).map(([k, d]) => `<option value="${k}">${k}: up to ${big(2 * d[64][3])} seeds a setting</option>`).join("");
+    $("st-what").onclick = (e) => { const b = e.target.closest("[data-what]"); if (b && b.dataset.what !== T.told.state.what) { T.drawn = null; sendStudy({ what: b.dataset.what }); } };
     $("st-go").onclick = () => sendStudy({ on: !T.told.state.on });
     $("st-depth").onchange = (e) => sendStudy({ depth: e.target.value });
     $("st-sizes").onchange = (e) => sendStudy({ sizes: e.target.value.split(",").map(Number) });
     $("st-cores").onchange = (e) => sendStudy({ cores: +e.target.value });
     $("st-forget").onclick = async (e) => { const b = e.target; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Throw all its results away?"; setTimeout(() => { delete b.dataset.sure; b.textContent = "Start over"; }, 4000); return; } try { await ask("/api/study/forget", {}); } catch (w) { $("st-said").textContent = w.message; } T.told = null; drawStudy(); };
   }
+  for (const b of document.querySelectorAll("#st-what button")) b.setAttribute("aria-pressed", b.dataset.what === st.what);
+  for (const d of document.querySelectorAll("#view-study [data-study]")) d.hidden = d.dataset.study !== st.what;
   $("st-go").textContent = st.over ? "Finished" : st.on ? "Pause the study" : st.trials ? "Go on" : "Start the study"; $("st-go").disabled = st.over; $("st-forget").hidden = st.on || !st.trials;
   for (const [id, v] of [["st-depth", st.depth], ["st-sizes", st.sizes.join(",")], ["st-cores", st.cores]]) if (document.activeElement !== $(id)) $(id).value = v;
   $("st-said").textContent = st.over ? `The study is finished: ${big(st.trials)} trials.` : now ? `${st.on ? "Step" : "Paused at step"} ${at + 1} of ${st.stages.length}: ${now.title.toLowerCase()}. ${big(Math.max(0, done))} of ${big(st.size)} trials of this round are in${st.on && st.a_minute ? `, ${big(st.a_minute)} a minute` : ""}. ${big(st.trials)} trials in all.` : "";
@@ -105,6 +108,30 @@ function drawTerms(t) {
   $("st-terms").innerHTML = names.length ? names.map((term) => `<figure><figcaption><h3>${TERM[term]}</h3><span>${{ square: "for each square without a diagonal", overlap: "for each pair of squares on one link", anchor: "for (degree \u2212 4)\u00b2", swap: "the other tries add or delete a link" }[term]}</span></figcaption>${timeChart(lines[term], { of: (p) => p.setting[term], W: 340, H: 240, law: LAWIS[term], name: TERM[term].toLowerCase(), linear: term === "swap" })}</figure>`).join("") : `<p class="hint">Comes after the temperature.</p>`;
 }
 
+/* ---- temperature by size */
+function drawBySize(q) {
+  const line = q.line, at = (n) => line[0] + line[1] * Math.log(n / 256), to = $("sz-answer");
+  if (!line) { to.innerHTML = `<p class="hint">The first melting points take a few minutes, those of the large sizes longer.</p>`; $("sz-plots").innerHTML = ""; return; }
+  const large = q.melting.filter((m) => m.beta > q.law).map((m) => m.n);
+  to.innerHTML = `<div class="verdict"><p>A sheet of N nodes melts at <b>\u03b2 = ${line[0].toFixed(2)} + ${line[1].toFixed(2)} ln(N/256)</b>: ${(line[1] * Math.log(4)).toFixed(2)} colder in \u03b2 for every four times the nodes.${large.length ? ` The control's \u03b2 = ${q.law} is too warm for N = ${large.map(big).join(" and ")}.` : ""}</p>${q.best ? `<p>For all sizes together the soonest is <b>${q.best}\u00d7 the melting \u03b2</b>. There the processor time grows as N<sup>${q.grows.cpu}</sup> and the sweeps as N<sup>${q.grows.time}</sup>.</p>` : ""}</div>${q.ahead.length ? `<div class="scroll"><table class="plain"><thead><tr><th class="n">N</th><th class="n">Melts at \u03b2</th><th class="n">Soonest at \u03b2</th><th class="n">Sweeps a sheet</th><th class="n">Processor time a sheet</th><th></th></tr></thead><tbody>${q.ahead.map((a) => `<tr><th scope="row" class="n">${big(a.n)}</th><td class="n">${a.melts}</td><td class="n">${a.beta}</td><td class="n">${short(a.time)}</td><td class="n">${span(a.cpu)}</td><td class="hint">${a.grown ? "on the line through the sizes grown here" : "reckoned ahead from the smaller sizes, not measured"}</td></tr>`).join("")}</tbody></table></div><p class="foot">Mean over the seeds, half from the empty and half from the random start, on one core of this machine. Larger graphs are grown on the Run page with the law "Degree 4, colder with size".</p>` : ""}`;
+  const wide = $("sz-plots").clientWidth || 900, W = Math.max(320, Math.min(620, wide >= 900 ? wide * 0.47 : wide)), H = 330, L = 44, R = 16, B = 36, Tp = 12;
+  const ns = [64, 256, 1024, 4096], best = q.best || 1.15, lo = Math.floor(2 * Math.min(at(64), ...q.melting.map((m) => m.low)) - 0.3) / 2, hi = Math.ceil(2 * best * at(4096)) / 2, x = (n) => L + 14 + (W - L - R - 28) * Math.log(n / 64) / Math.log(64), y = (b) => Tp + (H - B - Tp) * (hi - b) / (hi - lo);
+  let out = ""; for (let b = Math.ceil(lo); b <= hi; b++) out += `<path class="ax" d="M${L} ${y(b)}H${W - R}"/><text x="${L - 6}" y="${y(b) + 4}" text-anchor="end">${b}</text>`;
+  out += `<path class="zone" d="M${x(64)} ${y(at(64))}L${x(4096)} ${y(at(4096))}V${Tp}H${x(64)}Z"/><path class="melt" d="M${x(64)} ${y(at(64))}L${x(4096)} ${y(at(4096))}"/><path class="best" d="M${x(64)} ${y(best * at(64))}L${x(4096)} ${y(best * at(4096))}"/><path class="lawmark" d="M${L} ${y(q.law)}H${W - R}"/><text x="${W - R}" y="${y(q.law) + 14}" text-anchor="end">the control, \u03b2 ${q.law}</text><text x="${x(64) + 6}" y="${Tp + 12}">colder: a sheet can form</text><text x="${x(4096) - 4}" y="${H - B - 8}" text-anchor="end">warmer: it melts</text>`;
+  out += q.melting.map((m) => `<path d="M${x(m.n)} ${y(m.low)}V${y(m.high)}" class="melt"/><circle class="pt" cx="${x(m.n)}" cy="${y(m.beta)}" r="5" style="fill:var(--k1)" data-tip="A sheet of ${big(m.n)} nodes melts at \u03b2 ${m.beta}${m.seeds > 1 ? ` (${m.seeds} measurements, ${m.low} to ${m.high})` : ""}"/>`).join("") + ns.map((n) => `<text x="${x(n)}" y="${H - B + 17}" text-anchor="middle">${big(n)}</text>`).join("") + `<text x="${(L + W - R) / 2}" y="${H - 3}" text-anchor="middle">nodes</text>`;
+  let more = "";
+  const rows = q.grown.map((g) => ({ ...g, v: T.by === "cpu" ? g.cpu : g.time })), sound = rows.filter((g) => g.v);
+  if (sound.length) {
+    const sizes = [...new Set(rows.map((g) => g.n))], t0 = Math.min(...rows.map((g) => g.times)), t1 = Math.max(...rows.map((g) => g.times)), v0 = Math.min(...sound.map((g) => g.v)) / 1.3, v1 = Math.max(...sound.map((g) => g.v)) * 1.3, X = (t) => L + 24 + (W - L - R - 84) * (t - t0) / (t1 - t0), Y = (v) => Tp + (H - B - Tp) * (1 - Math.log(v / v0) / Math.log(v1 / v0));
+    let two = logTicks(v0, v1).filter((v) => String(v)[0] === "1").map((v) => `<path class="ax" d="M${L + 14} ${Y(v)}H${W - R}"/><text x="${L + 8}" y="${Y(v) + 4}" text-anchor="end">${amount(v)}</text>`).join("") + [...new Set(rows.map((g) => g.times))].map((t) => `<text x="${X(t)}" y="${H - B + 17}" text-anchor="middle">${t}</text>`).join("");
+    let beside = -99;
+    sizes.forEach((n, i) => { const mine = rows.filter((g) => g.n === n).sort((a, b) => a.times - b.times), whole = mine.filter((g) => g.v && g.made === g.seeds), shade = `opacity:${(0.42 + 0.58 * i / Math.max(1, sizes.length - 1)).toFixed(2)}`, last = whole.at(-1);
+      two += `<path class="size" style="stroke:var(--k1);${shade}" d="M${whole.map((g) => `${X(g.times).toFixed(1)} ${Y(g.v).toFixed(1)}`).join("L") || "0 0"}"/>` + mine.map((g) => g.v ? `<circle class="pt" cx="${X(g.times)}" cy="${Y(g.v)}" r="4.5" style="${g.made === g.seeds ? "fill:var(--k1)" : "fill:var(--panel);stroke:var(--k1);stroke-width:2"};${shade}" data-tip="${tipOf(g, `N = ${n}, \u03b2 ${val(g.setting.beta)}`)}"/>` : "").join("") + (last ? `<text x="${X(last.times) + 9}" y="${beside = beside === -99 ? Y(last.v) + 4 : Math.min(beside - 13, Y(last.v) + 4)}">N = ${n}</text>` : ""); });
+    more = `<figure><figcaption><h3>How soon a sheet stands</h3><span>${T.by === "cpu" ? "Processor time" : "Sweeps"} a sheet, against \u03b2 as a multiple of the melting \u03b2.</span></figcaption><svg viewBox="0 0 ${W} ${H}" width="100%">${two}<text x="${(L + W - R) / 2}" y="${H - 3}" text-anchor="middle">times the melting \u03b2 (hot to cold)</text></svg><p class="legend"><span><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill="var(--k1)"/></svg> every seed made it</span><span><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="4.5" fill="none" stroke="var(--k1)" stroke-width="2"/></svg> not every seed</span></p><div class="pick" role="group" aria-label="What is counted">${[["sweeps", "Count sweeps"], ["cpu", "Count processor time"]].map(([k, w]) => `<button type="button" data-studyby="${k}" aria-pressed="${k === T.by}">${w}</button>`).join("")}</div></figure>`;
+  }
+  $("sz-plots").innerHTML = `<figure><figcaption><h3>Where a sheet melts</h3><span>Each point: the \u03b2 at which sheet and disordered state have the same free energy.</span></figcaption><svg viewBox="0 0 ${W} ${H}" width="100%">${out}</svg><p class="legend"><span><svg viewBox="0 0 14 14"><path d="M0 7H14" stroke="var(--k1)" stroke-width="3"/></svg> melting</span><span><svg viewBox="0 0 14 14"><path d="M0 7H14" stroke="var(--k2)" stroke-width="3" stroke-dasharray="5 3"/></svg> ${q.best ? "soonest" : "1.15 times as cold"}</span></p></figure>${more}`;
+}
+
 /* ---- how far each term can go */
 function drawBreaking(t) {
   const rows = t.breaking || [];
@@ -137,7 +164,9 @@ function drawMap(t) {
 
 async function drawStudy() {
   let t; try { t = await ask("/api/study"); } catch (w) { if (w instanceof TypeError) throw w; $("st-said").textContent = w.message; return; }
-  T.told = t; drawStudyHead(t.state); if (!t.state.sizes.includes(T.n)) T.n = 64;
+  T.told = t; drawStudyHead(t.state);
+  if (t.state.what === "size") { const mark = ["size", t.state.trials, t.state.stages.map((s) => s.is).join(), T.by, $("view-study").clientWidth].join(); if (T.drawn !== mark) { T.drawn = mark; drawBySize(t.size); } return; }
+  if (!t.state.sizes.includes(T.n)) T.n = 64;
   const key = [t.state.trials, t.state.stages.filter((s) => s.is === "done").length, T.n, T.by, $("view-study").clientWidth, Object.keys(T.ways).length].join(); if (T.drawn === key) return; T.drawn = key;
   if (t.state.stages[2].is === "done" && !T.ways[T.n]) { T.ways[T.n] = []; ask(`/api/study/ways?n=${T.n}`).then((w) => { T.ways[T.n] = w.ways; T.drawn = null; }); }
   $("st-n").innerHTML = t.state.sizes.map((n) => `<button type="button" data-studyn="${n}" aria-pressed="${n === T.n}">N = ${n}</button>`).join(""); $("st-n").hidden = t.state.sizes.length < 2;

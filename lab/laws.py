@@ -1,6 +1,8 @@
 """The dial: one energy, four settings. A law here is a handful of numbers; `spec` writes it in GSD's own law language."""
 from __future__ import annotations
 
+import math
+
 from . import ROOT  # noqa: F401  (puts gsd/ on the path)
 from graph_scale_dynamics.dsl import dsl
 
@@ -10,11 +12,26 @@ BUILT_IN = [
      "aims": "separate cubes", "about": "Three links a node: only a cube reaches the floor."},
     {"id": "d4", "k": 4, "anchor": 5.0, "square": 6.0, "overlap": 1.0, "beta": 4.0, "swap": 0.15, "name": "Degree 4", "control": True,
      "aims": "tori and Klein bottles", "about": "The control, exactly as GSD has it."},
+    {"id": "d4n", "k": 4, "anchor": 5.0, "square": 6.0, "overlap": 1.0, "beta": 4.0, "swap": 0.15, "by_size": True, "name": "Degree 4, colder with size",
+     "aims": "the same, at every size", "about": "The control's energy, at a temperature that follows N: a larger sheet melts sooner."},
     {"id": "d5", "k": 5, "anchor": 5.0, "square": 6.0, "overlap": 1.0, "beta": 4.0, "swap": 0.15, "name": "Degree 5",
      "aims": "negatively curved surfaces", "about": "Five links a node: a sheet closes only with Euler number \u2212N/4."},
     {"id": "d6", "k": 6, "anchor": 10.0, "square": 14.0, "overlap": 1.0, "beta": 4.0, "swap": 0.15, "name": "Degree 6",
      "aims": "flat 3D space", "about": "Six links a node: the 3D grid reaches the floor. No term asks for cubes."},
 ]
+
+
+MELTS, MELTS_BY, COLDER = 3.535, 0.516, 1.15  # beta at which a sheet of 256 nodes melts; how much more for each e-fold of nodes; and how many times that a run is given
+
+
+def melting(n: int) -> float:
+    """The beta at which a sheet of n nodes melts under the degree-4 law, by a line through measurements with lab/melting.py's method at six sizes from 64 to 4,096: each lies within 0.15 of it."""
+    return MELTS + MELTS_BY * math.log(n / 256)
+
+
+def at_size(law: dict, n: int) -> dict:
+    """The law as a run of this size is given it."""
+    return {**law, "beta": round(COLDER * melting(n), 2)} if law.get("by_size") else law
 
 
 def spec(law: dict) -> dict:

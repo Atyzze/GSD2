@@ -12,7 +12,7 @@ uv run python run.py
 
 Then open http://127.0.0.1:8770. It needs Python 3.12 or newer and a C compiler (`cc`, `gcc` or `clang`); uv fetches numpy and scipy. GSD's engines are built on first use, into `gsd/var/engines/`.
 
-**It starts from nothing.** No results come with it and it looks for none. The first start asks for 100 seeds of each of the four laws at 64, 256, 1,024 and 4,096 nodes and begins to compute; the page fills as they end. Everything it shows was made on this machine, in this folder's `data/`, which git ignores.
+**It starts from nothing.** No results come with it and it looks for none. The first start asks for 100 seeds of each law at 64, 256, 1,024 and 4,096 nodes and begins to compute; the page fills as they end. (The control only at 64 and 256: at its β of 4 a sheet of 1,024 nodes melts. "Degree 4, colder with size" takes its place there.) Everything it shows was made on this machine, in this folder's `data/`, which git ignores.
 
 Ctrl+C saves the runs under way. At the next start they wait for a press on **Go on**, and then go on from the same move. To update: Ctrl+C, `git pull`, start again; your runs stay. The lab's build number (`BUILD_NUMBER`) stands beside its name on the page and is kept with every result.
 
@@ -51,14 +51,23 @@ None of these looks tells much more than the 80.4% of all seeds does, and a torn
 
 ## Optimizations
 
-The fourth tab asks one question about the degree-4 law: which setting makes its final state soonest, and how far can each term be moved before no torus or Klein bottle forms any more? N = 64 and 256, from the empty and a random start, always target degree 4. Press **Start the study**; while it runs, the ordinary runs give way to it. It can be paused, stopped with the lab and gone on with at any time.
+The fourth tab holds two studies; the switch at its top chooses. The first, **Temperature and terms**, asks one question about the degree-4 law: which setting makes its final state soonest, and how far can each term be moved before no torus or Klein bottle forms any more? N = 64 and 256, from the empty and a random start, always target degree 4. Press **Start the study**; while it runs, the ordinary runs give way to it. It can be paused, stopped with the lab and gone on with at any time.
 
 1. **Temperature.** Nine fixed temperatures, then finer steps around the best. Then cooling profiles: from hot to cold once, or again and again. The best of each meet on fresh seeds that had no say in choosing them.
 2. **The other terms.** Square, overlap, anchor and swap share, each alone up and down; then all together, with the temperature; then one setting for both sizes. Every winner is run again on fresh seeds.
 3. **Breaking points.** From the law as it is, each term alone is moved up and down until some seed no longer ends as a lasting torus or Klein bottle.
 4. **Map.** Temperature against square reward, and against the anchor.
 
-What its numbers mean:
+### Temperature by size
+
+The second half of the tab asks how cold a larger graph has to be. A larger graph has more ways to be disordered, so its sheets melt sooner, and warmer than its melting point no run can end on a sheet, however long it is.
+
+1. **Where a sheet melts** (`lab/melting.py`), at 64 to 4,096 nodes. Not by waiting for it: the free energies of the two states are set against each other. The sheet's is known, 4 below zero a node and about n!/8n ways to name each folding. That of the disordered state is the count of random graphs with four links a node, which is known too, less the area under its mean energy from infinite heat down to that β, which is measured. Where the two are level, the sheet melts. This takes section 6 of GSD's paper a step further: there the sheet is set against a wholly random graph, which gives a bound; here against the state that runs really pass through.
+2. **How soon a sheet forms** at 1 to 1.65 times the melting β, at 64 to 256 nodes. From there the page reckons ahead to 1,024 and 4,096, and says that it does.
+
+The law **Degree 4, colder with size** is the control's energy at β = 1.15 (3.535 + 0.516 ln(N/256)): 3.24, 4.07, 4.89 and 5.71 at the four sizes. The line runs through first measurements with this method at six sizes, each within 0.15 of it; the study measures them again on your machine. The large sizes are the least sure: near their melting point the disordered state begins to order and is slow to settle.
+
+### What the numbers of the first half mean
 
 - **Sweeps to the final state** is the mean: all sweeps the seeds of a setting spent, divided by the sheets they made. A seed may use 3e8 sweeps at N = 64 and 2e10 at N = 256, some thirty times what the law as it is needs, and a fixed amount of work. "Every seed" means every seed within that budget.
 - **The final state** is the first perfect sheet: every node with four links, every link in exactly two squares, every piece a torus or Klein bottle by GSD's own sheet reader. It is found to the move. A setting only counts where the sheet then stands at least 90% of the time.
@@ -67,12 +76,13 @@ What its numbers mean:
 
 ## The laws
 
-All are `anchor (d-k)^2 - square [ind] + overlap [pairs of squares on a link]`, at beta 4, with GSD's 42.5% add, 42.5% delete, 15% swap.
+All are `anchor (d-k)^2 - square [ind] + overlap [pairs of squares on a link]`, at beta 4 (but for the third row), with GSD's 42.5% add, 42.5% delete, 15% swap.
 
 | Law | k | anchor | square | overlap | Aims at |
 |---|---|---|---|---|---|
 | Degree 3 | 3 | 5 | 6 | 1 | separate cubes |
 | Degree 4, the control | 4 | 5 | 6 | 1 | tori and Klein bottles (your `a283415b`) |
+| Degree 4, colder with size | 4 | 5 | 6 | 1 | the same, at a beta that follows N |
 | Degree 5 | 5 | 5 | 6 | 1 | negatively curved sheets |
 | Degree 6 | 6 | 10 | 14 | 1 | flat 3D space |
 
@@ -104,7 +114,7 @@ uv run python tools/check_draws.py          # are the engines under the Optimiza
 
 ## Files
 
-- `lab/study.py` plans the study and reckons its answers, `lab/trial.py` makes one trial of it.
+- `lab/study.py` plans the study and reckons its answers, `lab/trial.py` makes one trial of it, `lab/melting.py` measures where a sheet melts.
 - `run.py` starts the server (standard library only), `web/` is the page.
 - `lab/film.py` is the camera, `lab/leaning.py` reads unfinished graphs, `lab/watching.py` serves films, live view and the seed that goes first.
 - `lab/runner.py` makes one run through GSD, `lab/worker.py` is a process that makes them, `lab/bench.py` races the engines, `lab/store.py` keeps the results.

@@ -75,8 +75,16 @@ class Lab(Watching):
         self.engines = run_path.engines_here()
         self.identity = {"build": int((GSD / "BUILD_NUMBER").read_text().strip()), "lab": BUILD}
         if self.store.get("begun") is None and not self.store.ask("SELECT id FROM batches LIMIT 1"):  # a new folder: nothing in it, and the whole dial to compute
-            self.ask_for({"laws": [law["id"] for law in laws.BUILT_IN], "sizes": laws.RUNGS, "first_seed": 0, "seeds": SEEDS_AT_FIRST})
+            control = next(law for law in laws.BUILT_IN if law.get("control"))  # at beta 4 a sheet of 1,024 nodes melts, so the control is not asked for there; the law that follows N is
+            self.ask_for({"laws": [control["id"]], "sizes": [n for n in laws.RUNGS if laws.melting(n) < control["beta"]], "first_seed": 0, "seeds": SEEDS_AT_FIRST})
+            self.ask_for({"laws": [law["id"] for law in laws.BUILT_IN if law is not control], "sizes": laws.RUNGS, "first_seed": 0, "seeds": SEEDS_AT_FIRST})
             self.store.put("begun", time.time())
+            self.store.put("by_size", time.time())
+        elif self.store.get("by_size") is None:  # a folder from before build 5: the new law joins the queue, which waits for a press as always
+            waits = self.paused
+            self.ask_for({"laws": [law["id"] for law in laws.BUILT_IN if law.get("by_size")], "sizes": laws.RUNGS, "first_seed": 0, "seeds": SEEDS_AT_FIRST})
+            self.paused = waits or not go
+            self.store.put("by_size", time.time())
         self.study = Study(self.store, self.context, data, self.cores)
         self.thread = threading.Thread(target=self.look_after, daemon=True)
         self.thread.start()
@@ -93,7 +101,10 @@ class Lab(Watching):
         return json.dumps({"formula": laws.formula(law), "fingerprint": laws.fingerprint(law)[:8], "squares_a_link": laws.squares_a_link(law), "floor": laws.floor(law)})
 
     def told_of(self, law: dict) -> dict:
-        return {**law, **json.loads(self._said(json.dumps(law, sort_keys=True)))}
+        more = {"betas": {str(n): laws.at_size(law, n)["beta"] for n in laws.RUNGS}} if law.get("by_size") else {}
+        if law.get("control") or law.get("by_size"):
+            more["melts"] = {str(n): round(laws.melting(n), 2) for n in laws.RUNGS}
+        return {**law, **more, **json.loads(self._said(json.dumps(law, sort_keys=True)))}
 
     def law(self, name: str) -> dict:
         found = next((law for law in self.laws() if law["id"] == name), None)
@@ -113,7 +124,7 @@ class Lab(Watching):
 
     def drop_law(self, name: str) -> None:
         if any(law["id"] == name for law in laws.BUILT_IN):
-            raise ValueError("the four dial laws stay")
+            raise ValueError("the laws of the dial stay")
         if self.store.ask("SELECT id FROM runs WHERE law=? AND status='running' LIMIT 1", name):
             raise ValueError("that law still runs: stop it first")
         self.store.do("DELETE FROM runs WHERE law=?", name)
@@ -302,7 +313,7 @@ class Lab(Watching):
             self.store.do("UPDATE runs SET status='running', began=? WHERE id=?", time.time(), row["id"])
             before = row.pop("goes")  # as it was when it was set aside, until its worker has more to tell
             one.update(run=row["id"], goes=json.loads(before) if before and worker.state_file(self.data, row["id"]).is_file() else None, began=time.time(), job=row)
-            one["pipe"].send(dict(row, law=self.law(row["law"]), stop_file=str(self.stop_file(row["id"])), watched=str(self.watch_file(row["id"])), now=str(self.now_file(row["id"]))))
+            one["pipe"].send(dict(row, law=laws.at_size(self.law(row["law"]), int(row["n"])), stop_file=str(self.stop_file(row["id"])), watched=str(self.watch_file(row["id"])), now=str(self.now_file(row["id"]))))
 
     def _take_turns(self) -> None:
         """A run may need hours. While others wait that have had no more turns than it has now had, it gives way when its turn is over, and goes on from the same move in its next one, which is twice as long.
@@ -499,11 +510,11 @@ class Lab(Watching):
             law = held[row["law"]]
             if row["result"] is None:
                 goes = json.loads(row["goes"])
-                sheet.writerow([row["id"], row["law"], laws.formula(law), law["beta"], row["n"], row["seed"], row["start"], row["engine"], row["sweeps"] or "", goes["sweeps"], "still going", 0, "still going", goes["energy_a_node"], goes["floor_a_node"],
+                sheet.writerow([row["id"], row["law"], laws.formula(law), laws.at_size(law, row["n"])["beta"], row["n"], row["seed"], row["start"], row["engine"], row["sweeps"] or "", goes["sweeps"], "still going", 0, "still going", goes["energy_a_node"], goes["floor_a_node"],
                                 round((goes["above"] or 0.0) * row["n"], 6), goes["mean_degree"], "", "", goes["changes"], goes["cpu"]])
                 continue
             result = json.loads(row["result"])
-            sheet.writerow([row["id"], row["law"], laws.formula(law), law["beta"], row["n"], row["seed"], row["start"], row["engine"], row["sweeps"] or "", result["sweeps"], result["reason"], int(result["reached"]), result["end"], result["energy_a_node"],
+            sheet.writerow([row["id"], row["law"], laws.formula(law), laws.at_size(law, row["n"])["beta"], row["n"], row["seed"], row["start"], row["engine"], row["sweeps"] or "", result["sweeps"], result["reason"], int(result["reached"]), result["end"], result["energy_a_node"],
                             result["floor_a_node"], result["above"], result["mean_degree"], result["right_degree"], result["pieces"], result["changes"], result["cpu_run"], result["cpu_probes"],
                             *[value for probe in run_path.PROBES for value in (result["probes"][probe]["value"], result["probes"][probe]["refusal"])], result.get("curvature"), (result.get("cubes") or {}).get("cubes_a_node"), result.get("lab_build")])
         return out.getvalue()

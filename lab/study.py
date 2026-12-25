@@ -3,6 +3,9 @@
 The study is one plan that asks for trials (lab/trial.py), waits for them, and goes on from what they show. Its steps are a generator: after a stop it is
 simply run again from the beginning, finds all its earlier trials in the store, and is where it was. Nothing hangs on time, so the same depth always asks for the same trials.
 
+A second plan, "by size", asks how the best temperature moves with N: first the temperature at which a sheet of each size melts (lab/melting.py), then how
+soon seeds end at so many times that beta, on sizes from 64 to 256.
+
 How fast a setting is: all sweeps its seeds spent, divided by the sheets they made. That is the mean time to a sheet, and it stays fair where some
 seeds ran out of budget. Only ratios count: twice the square, overlap and anchor is half the temperature. So the overlap is the unit when terms are searched together.
 """
@@ -18,7 +21,7 @@ import threading
 import time
 import traceback
 
-from . import laws, trial
+from . import laws, melting, trial
 
 LAW = next(law for law in laws.BUILT_IN if law.get("control"))
 TERMS = ("beta", "square", "overlap", "anchor", "swap")
@@ -26,6 +29,11 @@ SIZES, STARTS = (64, 256), trial.STARTS
 SHEET, SHEETS = "sheet", 3  # a finished torus as the start, and how many of them say whether one lasts
 LEFT_ALONE = {64: (1e6, 1e7), 256: (1e7, 1.5e8)}  # sweeps and work it is left to the law
 BUDGET = {64: (3e8, 5e7), 256: (2e10, 3e9)}  # the sweeps and the work (trial.Engine.work) a trial may use: some thirty times the sweeps that the law as it is needs, and at most some seconds at 64 nodes and some minutes at 256
+LIQUID, MELTED = "liquid", (64, 100, 144, 256, 1024, 4096)  # the disordered state as the start, and the sizes whose melting point is measured
+GROWN, TIMES = (64, 100, 144, 196, 256), (1.0, 1.05, 1.1, 1.2, 1.3, 1.45, 1.65)  # sizes grown in the plan by size, and the betas there, in melting betas
+LARGE = (1024, 4096)  # what the plan by size reckons ahead to
+BY_SIZE = {"quick": (2, 6), "normal": (4, 16), "deep": (8, 60)}  # melting points a size, and seeds a start
+BUDGET |= {100: (4e9, 4e8), 144: (1e10, 1e9), 196: (2e10, 2e9)}
 STAYS, ALWAYS = 0.9, 1.0  # a setting counts where its sheet stands nine tenths of the time after it formed
 FRESH = 1_000_000  # seeds from here on are used only to confirm what others chose
 DEPTHS = {  # seeds a start: a first look, a second, a third, and to confirm
@@ -146,13 +154,13 @@ class Asked:
     def note(self, wanted: list[tuple]) -> None:
         for given, n, start, seed in wanted:
             if seed < FRESH:
-                name = (key(given), n, start == SHEET)
+                name = (key(given), n, start if start not in STARTS else "")
                 self.count[name] = max(self.count.get(name, 0), seed + 1)
 
     def found(self, given: dict, n: int, *, start: str | None = None, fresh: bool | None = None) -> list[dict]:
         name = key(given)
         return [result for one in ((start,) if start else STARTS) for seed, result in sorted(self.book.held.get((name, n, one), {}).items())
-                if (seed >= FRESH if fresh else seed < self.count.get((name, n, one == SHEET), 0))]
+                if (seed >= FRESH if fresh else seed < self.count.get((name, n, one if one not in STARTS else ""), 0))]
 
 
 def asks(given: dict, n: int, seeds: int, first: int = 0) -> list[tuple]:
@@ -402,10 +410,10 @@ STAGES = (
 )
 
 
-def plan(book: Book, depth: dict, note: dict, sizes=SIZES):
+def plan(book: Book, depth: dict, note: dict, sizes=SIZES, stages=STAGES):
     """The whole study: yields lists of trials it needs, and is resumed when they are there."""
     seen = Asked(book)
-    for name, _title, stage in STAGES:
+    for name, _title, stage in stages:
         note["stage"] = name
         for wanted in stage(seen, sizes, depth, note):
             seen.note(wanted)
@@ -414,10 +422,49 @@ def plan(book: Book, depth: dict, note: dict, sizes=SIZES):
     note["stage"] = None
 
 
+# ---- the plan by size
+
+def melting_points(book, n: int) -> list[float]:
+    return [one["melts"] for one in book.found(setting(), n, start=LIQUID, fresh=False) if one.get("melts")]
+
+
+def line_of(points: dict[int, float]) -> tuple[float, float] | None:
+    """beta = a + b ln(N/256) through the melting points, by least squares."""
+    if len(points) < 2:
+        return None
+    x, y = [math.log(n / 256) for n in points], list(points.values())
+    middle, height = sum(x) / len(x), sum(y) / len(y)
+    b = sum((p - middle) * (q - height) for p, q in zip(x, y, strict=True)) / sum((p - middle) ** 2 for p in x)
+    return height - b * middle, b
+
+
+def melting_line(book) -> tuple[float, float] | None:
+    return line_of({n: sum(found) / len(found) for n in MELTED if (found := melting_points(book, n))})
+
+
+def cold_enough(line: tuple[float, float], n: int, times: float) -> dict:
+    return setting(beta=times * (line[0] + line[1] * math.log(n / 256)))
+
+
+def sheets_melt(book, _sizes, depth: dict, note: dict):
+    yield [(setting(), n, LIQUID, seed) for n in MELTED for seed in range(depth["by_size"][0])]
+    note["line"] = melting_line(book)
+
+
+def grown_by_size(book, _sizes, depth: dict, note: dict):
+    """Seeds at a few times the melting beta. Next to it only a few of them: those take long and mostly fail."""
+    if note.get("line"):
+        yield [ask for n in GROWN for times in TIMES for ask in asks(cold_enough(note["line"], n, times), n, max(1, depth["by_size"][1] // (4 if times < 1.08 else 1)))]
+
+
+SIZE_STAGES = (("melting", "Where a sheet melts, by size", sheets_melt), ("grown", "How soon it forms, at so many times that \u03b2", grown_by_size))
+PLANS = {"terms": STAGES, "size": SIZE_STAGES}
+
+
 # ---- those who make the trials
 
-HOLD = {64: 1.0, 256: 0.2}
-AT_ONCE = {64: 6, 256: 1}  # trials handed to a worker together
+HOLD = {64: 1.0, 100: 0.5, 144: 0.2, 196: 0.2, 256: 0.2}
+AT_ONCE = {64: 6, 100: 2}  # trials handed to a worker together: one where nothing stands here
 
 
 def hand(number: int, asked, told, stop_file: str) -> None:
@@ -437,8 +484,8 @@ def hand(number: int, asked, told, stop_file: str) -> None:
             return
         for given, n, start, seed in jobs:
             try:
-                sweeps, work = BUDGET[n] if start != SHEET else LEFT_ALONE[n]
-                found = trial.lasting(law_of(given), n, seed, sweeps=sweeps, work=work, stop_file=stop_file) if start == SHEET else trial.trial(law_of(given), n, start, seed, given.get("plan"), sweeps=sweeps, work=work, hold=HOLD[n], stop_file=stop_file, curve=seed >= FRESH)
+                sweeps, work = LEFT_ALONE[n] if start == SHEET else BUDGET.get(n, (0, 0))
+                found = melting.liquid(n, seed, stop_file=stop_file) if start == LIQUID else trial.lasting(law_of(given), n, seed, sweeps=sweeps, work=work, stop_file=stop_file) if start == SHEET else trial.trial(law_of(given), n, start, seed, given.get("plan"), sweeps=sweeps, work=work, hold=HOLD[n], stop_file=stop_file, curve=seed >= FRESH)
             except Exception as failed:  # noqa: BLE001
                 found = {"failed": f"{type(failed).__name__}: {failed}"[:300], "where": traceback.format_exc()[-1500:]}
             told.put(("made", number, (given, n, start, seed, found)))
@@ -456,7 +503,7 @@ class Study:
         self.lock = threading.RLock()
         self.hands: dict[int, dict] = {}
         self.numbers, self.closing = 0, False
-        self.asked = {"depth": "normal", "cores": cores, "on": False, "sizes": list(SIZES), **(store.get("study") or {})}
+        self.asked = {"depth": "normal", "cores": cores, "on": False, "sizes": list(SIZES), "what": "terms", **(store.get("study") or {})}
         self.asked["on"] = False  # after a start of the lab it waits for a press, as the runs do
         self.book, self.failed, self.lately = Book(), [], []
         for row in store.ask("SELECT setting, n, start, seed, result FROM trials"):
@@ -470,14 +517,15 @@ class Study:
     # ---- what the page can do
 
     def set(self, given: dict) -> dict:
-        """depth, sizes, cores, on (True: start or go on, False: pause)"""
+        """what ("terms" or "size"), depth, sizes, cores, on (True: start or go on, False: pause)"""
         with self.lock:
             sizes = [n for n in SIZES if n in [int(one) for one in given.get("sizes") or self.asked["sizes"]]]
             if 64 not in sizes:
                 raise ValueError("the study begins at N = 64")
             depth = given["depth"] if given.get("depth") in DEPTHS else self.asked["depth"]
-            if (depth, sizes) != (self.asked["depth"], self.asked["sizes"]):
-                self.asked.update(depth=depth, sizes=sizes)
+            what = given["what"] if given.get("what") in PLANS else self.asked["what"]
+            if (depth, sizes, what) != (self.asked["depth"], self.asked["sizes"], self.asked["what"]):
+                self.asked.update(depth=depth, sizes=sizes, what=what)
                 self._again()
             if given.get("cores"):
                 self.asked["cores"] = max(1, min(256, int(given["cores"])))
@@ -504,7 +552,7 @@ class Study:
 
     def _again(self) -> None:
         self.note, self.waiting = {}, []
-        self.plan = plan(self.book, DEPTHS[self.asked["depth"]], self.note, tuple(self.asked["sizes"]))
+        self.plan = plan(self.book, {**DEPTHS[self.asked["depth"]], "by_size": BY_SIZE[self.asked["depth"]]}, self.note, tuple(self.asked["sizes"]), PLANS[self.asked["what"]])
         self._on()
 
     def _lack(self, wanted: list[tuple]) -> list[tuple]:
@@ -559,7 +607,7 @@ class Study:
                         one["jobs"].pop(name, None)
                     if "failed" in result:
                         self.failed = [*self.failed[-20:], {"setting": given, "n": n, "start": start, "seed": seed, "error": result["failed"], "where": result["where"]}]
-                        result = {"ended": "failed", "sweeps": BUDGET[n][0], "changes": 0, "cpu": 0.0, "above": 0.0, "error": result["failed"]}
+                        result = {"ended": "failed", "sweeps": BUDGET.get(n, (0, 0))[0], "changes": 0, "cpu": 0.0, "above": 0.0, "error": result["failed"]}
                     if not result.get("stopped"):
                         self.book.put(*name, result)
                         rows.append((*name, time.time(), json.dumps(result)))
@@ -609,9 +657,9 @@ class Study:
             jobs = []
             for ask in left:
                 jobs.append(ask)
-                if len(jobs) >= AT_ONCE[ask[1]]:
+                if len(jobs) >= AT_ONCE.get(ask[1], 1):
                     break
-            if not jobs:  # nothing left to begin in this step: a core that would idle draws the map, which is needed in any case
+            if not jobs and self.asked["what"] == "terms":  # nothing left to begin in this step: a core that would idle draws the map, which is needed in any case
                 if spare is None:
                     spare = iter([ask for ask in self._lack(map_asks(self.book, DEPTHS[self.asked["depth"]])) if (key(ask[0]), *ask[1:]) not in out])
                 jobs = [ask for _at, ask in zip(range(3), spare)]
@@ -670,8 +718,10 @@ class Study:
         lately = [at for at, _cpu in self.lately if time.time() - at < 60]
         ended = note.get("ended", [])
         state = {**asked, "busy": busy, "left": left, "size": size, "over": over, "a_minute": len(lately), "trials": sum(len(found) for found in self.book.held.values()), "budget": {str(n): BUDGET[n] for n in SIZES},
-                 "stages": [{"name": name, "title": title, "is": "done" if name in ended else "now" if name == note.get("stage") else "next"} for name, title, _go in STAGES], "failed": self.failed[-5:],
-                 "depths": {name: {str(n): one[n] for n in SIZES} for name, one in DEPTHS.items()}}
+                 "stages": [{"name": name, "title": title, "is": "done" if name in ended else "now" if name == note.get("stage") else "next"} for name, title, _go in PLANS[asked["what"]]], "failed": self.failed[-5:],
+                 "depths": {name: {str(n): one[n] for n in SIZES} for name, one in DEPTHS.items()}, "by_size": BY_SIZE}
+        if asked["what"] == "size":
+            return {"state": state, "size": self._by_size(note)}
         mark = (version // 25 if asked["on"] else version, note.get("stage"), tuple(ended), asked["depth"], tuple(asked["sizes"]))
         if self.kept[0] != mark or (version != self.kept[2] and time.time() - self.kept[3] > 20):
             self.kept = (mark, self._reckoned(note), version, time.time())
@@ -718,6 +768,23 @@ class Study:
                 rows.append(row)
             cells[term] = {"values": values, "rows": rows}
         out["map"] = {"betas": MAP_BETA, "terms": cells}
+        return out
+
+    def _by_size(self, note: dict) -> dict:
+        """Melting points and the line through them; times to a sheet against beta over the melting beta; and what follows for the large sizes."""
+        melted = {n: found for n in MELTED if (found := sorted(melting_points(self.book, n)))}
+        line = note.get("line") or melting_line(self.book)
+        out: dict = {"law": LAW["beta"], "melting": [{"n": n, "beta": round(sum(found) / len(found), 3), "low": found[0], "high": found[-1], "seeds": len(found)} for n, found in melted.items()], "line": line, "grown": [], "ahead": []}
+        if not line:
+            return out
+        rows = {(n, times): point for n in GROWN for times in TIMES if (point := self.point(cold_enough(line, n, times), n))}
+        out["grown"] = [{"n": n, "times": times, **point} for (n, times), point in rows.items()]
+        sound = {times: [rows[n, times] for n in GROWN] for times in TIMES if all((n, times) in rows and rows[n, times]["time"] and rows[n, times]["made"] == rows[n, times]["seeds"] for n in GROWN)}
+        if sound:  # the best number of melting betas for all sizes together, by processor time; and how the times grow with N there
+            best = min(sound, key=lambda times: math.prod(point["cpu"] for point in sound[times]))
+            out["best"], cost_line, time_line = best, *(line_of({n: math.log(max(1e-9, point[of])) for n, point in zip(GROWN, sound[best], strict=True)}) for of in ("cpu", "time"))
+            out["grows"] = {"cpu": round(cost_line[1], 2), "time": round(time_line[1], 2)}
+            out["ahead"] = [{"n": n, "melts": round(line[0] + line[1] * math.log(n / 256), 2), "beta": round(best * (line[0] + line[1] * math.log(n / 256)), 2), "time": float(f"{math.exp(time_line[0] + time_line[1] * math.log(n / 256)):.2g}"), "cpu": float(f"{math.exp(cost_line[0] + cost_line[1] * math.log(n / 256)):.2g}"), "grown": n in GROWN} for n in sorted({*GROWN, *LARGE})]
         return out
 
     def ways_down(self, n: int) -> list[dict]:

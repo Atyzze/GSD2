@@ -1,5 +1,7 @@
 "use strict";
 /* the dial */
+const heatOf = (l) => (l.betas ? `beta ${Object.values(l.betas).join(", ")} at N = ${Object.keys(l.betas).map(big).join(", ")}` : `beta ${l.beta}`);
+const tooWarm = (l, n) => l.melts?.[n] > (l.betas?.[n] ?? l.beta);
 const ANGLES = { d3: -60, d4: -20, d5: 20, d6: 60 };
 function drawDial() {
   const laws = S.state.laws.filter((l) => l.id in ANGLES), ring = $("dialring"), at = (deg, r) => [200 + r * Math.sin(deg * Math.PI / 180), 200 - r * Math.cos(deg * Math.PI / 180)];
@@ -16,7 +18,7 @@ function drawDial() {
   const law = S.state.laws.find((l) => l.id === S.law), needle = $("needle");
   needle.style.opacity = S.law in ANGLES ? 1 : 0; if (S.law in ANGLES) needle.style.transform = `rotate(${ANGLES[S.law]}deg)`;
   $("needlearc").setAttribute("stroke", hue(S.law));
-  $("lawsaid").innerHTML = `<div class="name">${esc(law.name)}: ${esc(law.aims)}</div><div class="eq">${esc(law.formula)}, beta ${law.beta}</div><p>${esc(law.about)} A link likes ${law.squares_a_link ?? "no"} squares best. GSD law <b>${esc(law.fingerprint)}</b>.</p>`;
+  $("lawsaid").innerHTML = `<div class="name">${esc(law.name)}: ${esc(law.aims)}</div><div class="eq">${esc(law.formula)}, ${esc(heatOf(law))}</div><p>${esc(law.about)} A link likes ${law.squares_a_link ?? "no"} squares best. GSD law <b>${esc(law.fingerprint)}</b>${law.by_size ? " but for the temperature" : ""}.</p>`;
 }
 
 /* the table of laws by sizes */
@@ -36,10 +38,10 @@ function drawMatrix() {
     out += `<tr style="--hue:${hue(law.id)}"><th scope="row" data-law="${law.id}"><b>${esc(law.name)}${law.control ? ", the control" : ""}</b><span>${esc(law.aims)}</span></th>`;
     for (const n of sizes) {
       const c = cellOf(law.id, n);
-      if (!c || !c.runs && !c.going) { out += c?.asked ? `<td data-n="${big(n)}"><button type="button" data-law="${law.id}" data-n="${n}" aria-pressed="${law.id === S.law && n === S.n}"><span class="sub">${big(c.asked)} waiting</span></button></td>` : `<td class="none" data-n="${big(n)}">no runs</td>`; continue; }
+      if (!c || !c.runs && !c.going) { out += c?.asked ? `<td data-n="${big(n)}"><button type="button" data-law="${law.id}" data-n="${n}" aria-pressed="${law.id === S.law && n === S.n}"><span class="sub">${big(c.asked)} waiting</span>${tooWarm(law, n) ? `<span class="sub warm">too warm: melts below beta ${law.melts[n]}</span>` : ""}</button></td>` : `<td class="none" data-n="${big(n)}">${tooWarm(law, n) ? `no runs: a sheet of this size melts at beta ${law.beta}` : "no runs"}</td>`; continue; }
       const [value, beside] = MEASURES[S.measure][1](c), shapes = c.ends.filter(([e]) => e !== "still going"), others = shapes.slice(2).reduce((sum, [, k]) => sum + k, 0),
         top = [...shapes.slice(0, 2).map(([e, k]) => `${esc(label(e))} ${k}`), others ? `other ${others}` : "", c.going ? `still going ${c.going}` : ""].filter(Boolean).join(", ");
-      out += `<td data-n="${big(n)}"><button type="button" data-law="${law.id}" data-n="${n}" aria-pressed="${law.id === S.law && n === S.n}"><span class="big">${value} <small>${esc(beside)}</small></span><span class="sub">${top}</span><span class="ends" data-tip="${esc(c.ends.map(([e, k]) => `${label(e)}: ${k}`).join("; "))}">${c.ends.map(([e, k]) => `<i class="${e === "still going" ? "onway" : ""}" style="flex:${k};--hue:${kindHue(e)}"></i>`).join("")}</span></button></td>`;
+      out += `<td data-n="${big(n)}"><button type="button" data-law="${law.id}" data-n="${n}" aria-pressed="${law.id === S.law && n === S.n}"><span class="big">${value} <small>${esc(beside)}</small></span><span class="sub">${top}</span>${tooWarm(law, n) ? `<span class="sub warm">too warm: melts below beta ${law.melts[n]}</span>` : ""}<span class="ends" data-tip="${esc(c.ends.map(([e, k]) => `${label(e)}: ${k}`).join("; "))}">${c.ends.map(([e, k]) => `<i class="${e === "still going" ? "onway" : ""}" style="flex:${k};--hue:${kindHue(e)}"></i>`).join("")}</span></button></td>`;
     }
     out += "</tr>";
   }
@@ -53,7 +55,7 @@ function fillForm() {
   const st = S.state, usable = st.engines.filter((e) => !e.part_only), chosen = new Set([...document.querySelectorAll("#a-laws input:checked")].map((i) => i.value)), first = !S.form, ids = st.laws.map((l) => l.id).join();
   if (S.formLaws !== ids) {
     S.formLaws = ids;
-    $("a-laws").innerHTML = st.laws.map((l) => `<label style="--hue:${hue(l.id)}"><input type="checkbox" value="${l.id}" ${first ? (l.own ? "" : "checked") : chosen.has(l.id) || l.own ? "checked" : ""}><b>${esc(l.name)}${l.control ? ", the control" : ""}</b><span>${esc(l.formula)}, beta ${l.beta}</span>${l.own ? `<button type="button" class="drop" data-drop="${l.id}" title="Remove this law and its runs">Remove</button>` : ""}</label>`).join("");
+    $("a-laws").innerHTML = st.laws.map((l) => `<label style="--hue:${hue(l.id)}"><input type="checkbox" value="${l.id}" ${first ? (l.own ? "" : "checked") : chosen.has(l.id) || l.own ? "checked" : ""}><b>${esc(l.name)}${l.control ? ", the control" : ""}</b><span>${esc(l.formula)}, ${esc(heatOf(l))}</span>${l.own ? `<button type="button" class="drop" data-drop="${l.id}" title="Remove this law and its runs">Remove</button>` : ""}</label>`).join("");
   }
   if (!first) return; S.form = true;
   $("a-sizes").innerHTML = st.rungs.map((n) => `<label><input type="checkbox" value="${n}" checked>N = ${big(n)}</label>`).join("");
