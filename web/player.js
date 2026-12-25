@@ -150,7 +150,7 @@ class Player {
     this.changed = false; const m = this.links.size, n = this.n; if (!this.ends || this.ends.length < 2 * m) this.ends = new Uint16Array(2 * m + 512);
     const near = Array.from({ length: n }, () => []); let i = 0, there = 0;
     for (const l of this.links.keys()) { const a = Math.floor(l / WIDE), b = l % WIDE; this.ends[i++] = a; this.ends[i++] = b; near[a].push(b); near[b].push(a); if (this.whole.has(l)) there++; }
-    this.count = i; this.there = this.whole.size ? there / Math.max(this.whole.size, m) : 0; this.off = near.map((x) => x.length !== this.k); this.squares = [];
+    this.count = i; this.there = this.whole.size ? there / Math.max(this.whole.size, m) : 0; this.off = near.map((x) => this.k != null && x.length !== this.k); this.squares = [];
     if (this.faces && n <= 1100 * (soloPlayer === this ? 4 : 1)) for (let a = 0; a < n; a++) { const x = near[a]; if (x.length > 12) continue; for (let p = 0; p < x.length; p++) for (let q = p + 1; q < x.length; q++) { const b = x[p], d = x[q]; if (near[b].includes(d)) continue; for (const c of near[b]) if (c > a && near[c].includes(d) && !x.includes(c) && b < d) { this.squares.push(a, b, c, d); } } }
     const f = this.live && this.moment ? this.moment : this.film.frames[Math.max(0, this.at)], want = mixed(this.colours.rest, f?.name ? this.colours.of(f.name) : this.colours.rest, f?.name ? 0.35 + 0.65 * Math.min(1, (f.share ?? 0) * 1.1) : 0); this.want = want; this.told = f;
   }

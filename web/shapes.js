@@ -14,7 +14,7 @@ const kindOf = (name) => {
   return 5;
 };
 const kindHue = (name) => `var(--k${kindOf(name)})`;
-const label = (name) => (name === "floor, no closed sheet" ? "pinched sheet" : (name || OPEN).replace(/^(\u03c7 = \S+), (\S+)$/, "$2 surface, $1"));
+const label = (name) => (name === "floor, no closed sheet" ? "pinched sheet" : name === "settled, no closed sheet" ? "settled, no sheet" : (name || OPEN).replace(/^(\u03c7 = \S+), (\S+)$/, "$2 surface, $1"));
 
 const MEANS = { "sheet or tube": "Two-sided, and it has not closed round on itself yet.", "one-sided tangle": "One-sided, but its Euler number fits no flat shape yet.", "two-sided tangle": "Two-sided, but its Euler number fits no flat shape yet.", "torn torus": "A torus once its last holes are closed, if nothing else changes.", "torn Klein bottle": "A Klein bottle once its last holes are closed, if nothing else changes.", [OPEN]: "Less than half of its nodes are right so far.", "pinched sheet": "Closed pieces that touch in single links, so not one surface." };
 

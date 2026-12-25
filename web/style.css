@@ -263,3 +263,23 @@ svg .zone{fill:var(--k1);opacity:.07}
 .warm{color:var(--bad)}
 .studyhead select{max-width:min(100%,calc(100vw - 7rem))}
 .studyhead label{min-width:0}
+
+/* the law card, copied from GSD (web/card/), in the lab's own colours */
+.law-badge,.law-tip{--text:var(--ink);--muted:var(--soft);--line2:var(--line);--panel2:var(--sunk);--blue:var(--focus);--green2:var(--ink);--orange:var(--bad);--shadow:rgb(8 18 24/.25)}
+.law-badge .grip,:root[data-theme="light"] .law-badge .grip{stroke:var(--ink)}
+.law-badge .knob,.law-badge .handle{fill:var(--panel);stroke:var(--ink)}
+.law-badge .ring{stroke:var(--ink)}
+.law-tip input,.law-tip select{max-width:none}
+.lawcard{margin-top:.8rem}
+.customcard{margin:1.1rem 0 .4rem}
+.customlook{max-width:640px;margin-bottom:1.2rem}
+.customlook .bysize{margin-top:.5rem}
+.customlook td.bad{font-weight:600}
+.customask{max-width:640px}
+.customask .go{margin-top:0}
+.customask>.line{margin-top:1.1rem;align-items:center}
+.ownhead{margin:1.8rem 0 .7rem}
+.ownlaw{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:1rem 1.6rem;background:var(--panel);padding:1rem;margin-bottom:3px}
+.ownlaw ul{list-style:none;margin:.6rem 0 0;padding:0}
+.ownlaw .line{margin-top:.8rem}
+@media (max-width:760px){.ownlaw{grid-template-columns:minmax(0,1fr)}}

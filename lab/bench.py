@@ -53,9 +53,10 @@ def no_refused(module, law: dict, n: int, seed: int, edges, most: int, seconds: 
 
 
 def race(asked: list[dict], sizes, tell, *, seed: int = 7, ages=AGES) -> None:
-    for law in asked:
-        spec = laws.spec(law)
+    for given in asked:
         for n in sizes:
+            law = laws.at_size(given, n)
+            spec = laws.spec(law)
             for age in ages:
                 edges = aged(law, n, seed, age)
                 base = {"law": law["id"], "n": n, "age": age}

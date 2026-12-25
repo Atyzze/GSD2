@@ -98,19 +98,43 @@ class Lab(Watching):
     @functools.lru_cache(maxsize=512)
     def _said(law: str) -> str:
         law = json.loads(law)
-        return json.dumps({"formula": laws.formula(law), "fingerprint": laws.fingerprint(law)[:8], "squares_a_link": laws.squares_a_link(law), "floor": laws.floor(law)})
+        return json.dumps({"formula": laws.formula(law), "fingerprint": laws.fingerprint(law)[:8], "squares_a_link": laws.squares_a_link(law), "floor": laws.floor(law), "card": {"law": laws.whole_name(law), "spec": laws.whole(law)}, **Lab.by_size(law)})
+
+    @staticmethod
+    def by_size(law: dict) -> dict:
+        """The beta at each size where it follows N, and the beta at which a sheet of that size melts, for a law with the control's energy."""
+        follows = laws.follows(laws.whole(law)["dynamics"])
+        return {**({"betas": {str(n): float(f"{laws.at_size(law, n)['beta']:.4g}") for n in laws.RUNGS}} if follows else {}), **({"melts": {str(n): round(laws.melting(n), 2) for n in laws.RUNGS}} if laws.makes_sheets(law) else {})}
 
     def told_of(self, law: dict) -> dict:
-        more = {"betas": {str(n): laws.at_size(law, n)["beta"] for n in laws.RUNGS}} if law.get("by_size") else {}
-        if law.get("control") or law.get("by_size"):
-            more["melts"] = {str(n): round(laws.melting(n), 2) for n in laws.RUNGS}
-        return {**law, **more, **json.loads(self._said(json.dumps(law, sort_keys=True)))}
+        return {**{key: value for key, value in law.items() if key != "spec"}, **json.loads(self._said(json.dumps(law, sort_keys=True)))}
 
     def law(self, name: str) -> dict:
         found = next((law for law in self.laws() if law["id"] == name), None)
         if found is None:
             raise ValueError(f"no law is named {name}")
         return found
+
+    def look_at_law(self, given: dict) -> dict:
+        """What the Custom tab says of the law on its card before it is kept: its name, or why it is none."""
+        try:
+            law = laws.custom(given.get("spec"))
+        except (TypeError, KeyError, ValueError) as wrong:
+            return {"problems": [part for part in str(wrong).split("; ") if part]}
+        mark = laws.whole_name(law)
+        return {"problems": [], "law": mark, "here": next((one["id"] for one in self.laws() if laws.fingerprint(one) == mark), None), "floor": laws.floor(law), "betas": {str(n): laws.at_size(law, n)["beta"] for n in laws.RUNGS},
+                "frozen": laws.is_frozen(law), "melts": {str(n): round(laws.melting(n), 2) for n in laws.RUNGS} if laws.makes_sheets(law) else None}
+
+    def keep_law(self, given: dict) -> dict:
+        """The law on the Custom tab's card, kept under GSD's own hash of it. One that is here already is that one."""
+        law = laws.custom(given.get("spec"))
+        mark = laws.whole_name(law)
+        found = next((one for one in self.laws() if laws.fingerprint(one) == mark), None)
+        if found is not None:
+            return {"id": found["id"], "name": found["name"], "new": False}
+        law.update(id="x" + mark[:8], name=str(given.get("name") or "").strip()[:40] or f"{mark[:4]}~{mark[28:36]}~{mark[-4:]}", aims="your own law", about="Written on the Custom Hamiltonian tab.", own=True, made=time.time())
+        self.store.do("INSERT INTO laws (id, at, law) VALUES (?, ?, ?)", law["id"], 100 + len(self.laws()), json.dumps(law))
+        return {"id": law["id"], "name": law["name"], "new": True}
 
     def add_law(self, given: dict) -> dict:
         law = laws.checked(given)
@@ -475,7 +499,7 @@ class Lab(Watching):
                 "cpu_middle": middle([*(result["cpu_run"] for result in results), *(goes["cpu"] for goes in going)], 2), "cpu_floor_middle": middle([result["cpu_run"] for result in there], 2),
                 "cpu_total": round(sum(result["cpu_run"] + result["cpu_probes"] for result in results) + sum(goes["cpu"] for goes in going), 1), "sweeps_middle": middle([one["sweeps"] for one in (*results, *going)], 0),
                 "sweeps_floor_middle": middle([result["sweeps"] for result in there], 0), "probes": probes, "curvature": {"middle": middle(bent, 4), "low": min(bent), "high": max(bent)} if bent else None,
-                "cubes": {"middle": middle(cubes, 4), "high": max(cubes)} if cubes else None, "right_degree": round(statistics.mean(result["right_degree"] for result in results), 4) if results else None,
+                "cubes": {"middle": middle(cubes, 4), "high": max(cubes)} if cubes else None, "right_degree": round(statistics.mean(right), 4) if (right := [result["right_degree"] for result in results if result["right_degree"] is not None]) else None,
                 "limits": sorted({row["sweeps"] for row, _found in (*cell["runs"], *cell["going"])})}
 
     def curves(self, law: str, n: int, engine: str, start: str) -> dict:
@@ -617,7 +641,7 @@ class Answers(BaseHTTPRequestHandler):
         try:
             given = json.loads(self.rfile.read(min(1 << 20, int(self.headers.get("Content-Length") or 0))) or b"{}")
             ways = {"/api/start": lab.ask_for, "/api/stop": lab.stop, "/api/delete": lab.delete, "/api/workers": lambda asked: lab.set_workers(asked["count"]), "/api/race": lab.ask_race, "/api/race/stop": lambda _asked: lab.stop_race(),
-                    "/api/law": lab.add_law, "/api/first": lab.first, "/api/grow": lab.grow, "/api/study": lab.study.set, "/api/study/forget": lambda _asked: lab.study.forget(), "/api/law/drop": lambda asked: lab.drop_law(str(asked["id"])) or {"dropped": True}}
+                    "/api/law": lab.add_law, "/api/law/look": lab.look_at_law, "/api/law/keep": lab.keep_law, "/api/first": lab.first, "/api/grow": lab.grow, "/api/study": lab.study.set, "/api/study/forget": lambda _asked: lab.study.forget(), "/api/law/drop": lambda asked: lab.drop_law(str(asked["id"])) or {"dropped": True}}
             if self.path not in ways:
                 return self._json({"error": "not found"}, 404)
             return self._json(ways[self.path](given))

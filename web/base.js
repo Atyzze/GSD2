@@ -24,7 +24,7 @@ async function ask(path, body) {
 const tip = $("tip");
 document.addEventListener("pointermove", (e) => {
   const on = e.target.closest?.("[data-tip]");
-  if (!on) { tip.hidden = true; return; }
+  if (!on || on.closest(".law-badge")) { tip.hidden = true; return; } /* the law card has balloons of its own */
   const home = on.closest("dialog") || document.body; if (tip.parentNode !== home) home.append(tip); /* an open dialog lies above all else */
   tip.textContent = on.dataset.tip; tip.hidden = false;
   const w = tip.offsetWidth, h = tip.offsetHeight;

@@ -1,9 +1,11 @@
-"""The dial: one energy, four settings. A law here is a handful of numbers; `spec` writes it in GSD's own law language."""
+"""The laws of the lab. One of the dial is a handful of numbers; one written on the Custom tab is a whole law in GSD's own language, any of its terms, moves
+and temperatures. `spec` writes either in that language, `whole` with the way its temperature follows the size of the graph, and `at_size` as a run is given it."""
 from __future__ import annotations
 
 import math
 
 from . import ROOT  # noqa: F401  (puts gsd/ on the path)
+from graph_scale_dynamics.domain.model import candidate_id
 from graph_scale_dynamics.dsl import dsl
 
 RUNGS = (64, 256, 1024, 4096)
@@ -12,8 +14,6 @@ BUILT_IN = [
      "aims": "separate cubes", "about": "Three links a node: only a cube reaches the floor."},
     {"id": "d4", "k": 4, "anchor": 5.0, "square": 6.0, "overlap": 1.0, "beta": 4.0, "swap": 0.15, "name": "Degree 4", "control": True,
      "aims": "tori and Klein bottles", "about": "The control, exactly as GSD has it."},
-    {"id": "d4n", "k": 4, "anchor": 5.0, "square": 6.0, "overlap": 1.0, "beta": 4.0, "swap": 0.15, "by_size": True, "name": "Degree 4, colder with size",
-     "aims": "the same, at every size", "about": "The control's energy, at a temperature that follows N: a larger sheet melts sooner."},
     {"id": "d5", "k": 5, "anchor": 5.0, "square": 6.0, "overlap": 1.0, "beta": 4.0, "swap": 0.15, "name": "Degree 5",
      "aims": "negatively curved surfaces", "about": "Five links a node: a sheet closes only with Euler number \u2212N/4."},
     {"id": "d6", "k": 6, "anchor": 10.0, "square": 14.0, "overlap": 1.0, "beta": 4.0, "swap": 0.15, "name": "Degree 6",
@@ -30,11 +30,121 @@ def melting(n: int) -> float:
 
 
 def at_size(law: dict, n: int) -> dict:
-    """The law as a run of this size is given it."""
-    return {**law, "beta": round(COLDER * melting(n), 2)} if law.get("by_size") else law
+    """The law as a run of this size is given it. One of the Custom tab keeps its own name (`runs_as`), so that a seed of it here is the same run as in GSD."""
+    if "spec" not in law:
+        return law
+    dynamics = law["spec"]["dynamics"]
+    beta = beta_at(dynamics, n)
+    if not beta > 0:
+        raise ValueError(f"{law.get('name') or 'this law'} has no temperature at N = {n:,}: beta would be {beta:g}")
+    return {**law, "beta": beta, "runs_as": whole_name(law), "spec": {**law["spec"], "dynamics": {**{key: value for key, value in dynamics.items() if key != "beta_scale"}, "beta": beta, "sweeps": SWEEPS}}}
+
+
+# ---- a temperature that follows the size of the graph, as GSD's law language has it from pull request 220 on (dsl.beta_scale; gsd/ here is older)
+
+BETA_AT = 256  # the size at which a law's beta is the number written in it
+PLUS = "plus_log_N"
+BETA_SCALES = ("one", "log_N", "inv_log_N", "inv_N", "inv_sqrt_N", "power", PLUS)
+BETA_NUMBERS = {"power": ("p", 2.0), PLUS: ("r", 100.0)}  # the number that goes with it, and how large it may be
+BETA_SIZES = (64, 1048576)  # it stays above 0 from the one to the other
+SWEEPS = 250  # GSD's own, which the lab doubles from
+
+
+def follows(dynamics: dict) -> dict | None:
+    """How beta goes with N, or None where it does not."""
+    given = dynamics.get("beta_scale")
+    if not given or dynamics.get("zero_temperature"):
+        return None
+    name, (number, _most) = str(given["scale"]), BETA_NUMBERS.get(str(given["scale"]), (None, 0))
+    value = None if number is None else dsl._norm_float(given[number])
+    return None if name == "one" or value == 0 else {"scale": name, **({} if number is None else {number: value})}
+
+
+def beta_at(dynamics: dict, n: int) -> float:
+    beta, given = float(dynamics["beta"]), follows(dynamics)
+    if given is None:
+        return beta
+    if given["scale"] == PLUS:
+        return dsl._norm_float(beta + given["r"] * math.log(max(1, int(n)) / BETA_AT))
+    scale = {"coeff": {**given, "c0": 1.0}}
+    return dsl._norm_float(beta * dsl.coefficient(scale, int(n)) / dsl.coefficient(scale, BETA_AT))
+
+
+def _scale_problems(dynamics: dict) -> list[str]:
+    given = dynamics.get("beta_scale")
+    if given is None:
+        return []
+    name = given.get("scale") if isinstance(given, dict) else None
+    if name not in BETA_SCALES:
+        return [f"beta can follow N by one of {', '.join(BETA_SCALES)}"]
+    number, most = BETA_NUMBERS.get(name, (None, 0))
+    if set(given) != {"scale", *([number] if number else [])}:
+        return [f"{name} needs {f'the number {number}' if number else 'no number'} and nothing else"]
+    if number and (isinstance(given[number], bool) or not isinstance(given[number], (int, float)) or not abs(given[number]) <= most):
+        return [f"{number} lies between {-most:g} and {most:g}"]
+    ends = {n: beta_at(dynamics, n) for n in BETA_SIZES}
+    return [f"beta would be {beta:g} at N = {n:,}, and it has to stay above 0 from {BETA_SIZES[0]:,} to {BETA_SIZES[1]:,} nodes" for n, beta in ends.items() if not beta > 0]
+
+
+def normal(given: dict) -> dict:
+    """A law in GSD's language, cleaned, with the way its beta follows N; refused with words where it is none."""
+    if not isinstance(given, dict) or not isinstance(given.get("terms"), list) or not isinstance(given.get("dynamics"), dict):
+        raise ValueError("a law is an object with its terms and its dynamics")
+    dynamics = dict(given["dynamics"])
+    dynamics.setdefault("kind", "equilibrium")
+    dynamics.setdefault("sweeps", SWEEPS)
+    plain = {"dsl_version": 1, "init": "empty", "terms": given["terms"], "dynamics": {key: value for key, value in dynamics.items() if key != "beta_scale"}}
+    wrong = dsl.validate(plain, complexity_budget=1000)
+    if not wrong:
+        wrong = _scale_problems(dynamics)
+    if wrong:
+        raise ValueError("; ".join(wrong))
+    out, way = dsl.normalize(plain), follows(dynamics)
+    return {**out, "dynamics": {**out["dynamics"], **({"beta_scale": way} if way else {})}}
+
+
+def whole(law: dict) -> dict:
+    """The law with the way its temperature follows N, as its card shows it and a file holds it."""
+    return law["spec"] if "spec" in law else spec(law)
+
+
+def whole_name(law: dict) -> str:
+    """GSD's own hash of it."""
+    return candidate_id(whole(law))
+
+
+SHEETS = {"induced_square_count": -1.0, "square_edge_overlap": 1.0}
+
+
+def as_the_dial(found: dict) -> dict | None:
+    """The numbers k, anchor, square and overlap of a law that has these terms and no others, the same at every N."""
+    held = {term["op"]: term for term in found["terms"]}
+    if len(held) != len(found["terms"]) or "degree_anchor" not in held or set(held) - {"degree_anchor", *SHEETS} or any(term["coeff"]["scale"] != "one" for term in found["terms"]):
+        return None
+    return {"k": held["degree_anchor"]["params"]["k"], "anchor": held["degree_anchor"]["coeff"]["c0"], **{name: sign * held[op]["coeff"]["c0"] if op in held else 0.0 for name, (op, sign) in zip(("square", "overlap"), SHEETS.items(), strict=True)}}
+
+
+def custom(given: dict) -> dict:
+    """A law of the Custom tab: the whole of it, and what the rest of the lab asks of every law: the number of links a node is to have (None where no term says) and beta."""
+    found = normal(given)
+    wanted = [(term["coeff"]["c0"] * dsl.coefficient({"coeff": {**term["coeff"], "c0": 1.0}}, BETA_AT), term["params"]["k"]) for term in found["terms"] if term["op"] in ("degree_anchor", "degree_anchor_abs") and term["coeff"]["c0"] > 0]
+    return {"spec": found, "beta": found["dynamics"]["beta"], "swap": found["dynamics"]["move_mix"].get("swap", 0.0), **(as_the_dial(found) or {"k": max(wanted)[1] if wanted else None})}
+
+
+def makes_sheets(law: dict) -> bool:
+    """Has it the control's energy, so that lab/melting.py's line says where its sheets melt?"""
+    control = next(one for one in BUILT_IN if one.get("control"))
+    return not is_frozen(law) and as_the_dial(whole(law)) == {key: control[key] for key in ("k", "anchor", "square", "overlap")}
+
+
+def is_frozen(law: dict) -> bool:
+    """Is it frozen, with no temperature at all?"""
+    return "spec" in law and bool(law["spec"]["dynamics"].get("zero_temperature"))
 
 
 def spec(law: dict) -> dict:
+    if "spec" in law:
+        return dsl.normalize({**law["spec"], "dynamics": {key: value for key, value in law["spec"]["dynamics"].items() if key != "beta_scale"}})
     swap = float(law.get("swap", 0.15))
     each = (1.0 - swap) / 2
     terms = [{"op": "degree_anchor", "params": {"k": int(law["k"])}, "coeff": {"c0": float(law["anchor"]), "scale": "one"}}]
@@ -51,18 +161,32 @@ def spec(law: dict) -> dict:
 
 
 def fingerprint(law: dict) -> str:
-    return dsl.fingerprint(spec(law))
+    return whole_name(law) if "spec" in law else dsl.fingerprint(spec(law))
+
+
+NAMES = {"edge_count": "links", "degree_square_sum": "d\u00b2", "degree_cube_sum": "d\u00b3", "degree_fourth_sum": "d\u2074", "degree_neighbor_gradient": "uneven neighbours", "wedge_count": "corners", "triangle_count": "\u25b3",
+         "triangle_edge_overlap": "\u25b3 overlap", "square_count": "\u25a1 any", "induced_square_count": "\u25a1", "square_edge_overlap": "overlap", "ollivier_curvature": "curvature"}
+TIMES = {"one": "", "log_N": " lnN", "inv_log_N": "/lnN", "inv_N": "/N", "inv_sqrt_N": "/\u221aN"}
+
+
+def _term(term: dict) -> str:
+    c0, scale, k = term["coeff"]["c0"], term["coeff"]["scale"], term["params"].get("k")
+    name = f"(d\u2212{k})\u00b2" if term["op"] == "degree_anchor" else f"|d\u2212{k}|" if term["op"] == "degree_anchor_abs" else NAMES.get(term["op"], term["op"].replace("_", " "))
+    gap = "" if name[0] in "(|\u25a1\u25b3" else " "
+    return f"{'\u2212' if c0 < 0 else '+'}{abs(c0):g}{TIMES.get(scale, f' N^{term['coeff'].get('p', 0):g}')}{gap}{name}"
 
 
 def formula(law: dict) -> str:
     def n(x):
         return f"{float(x):g}"
+    if "anchor" not in law:
+        return " ".join(_term(term) for term in law["spec"]["terms"])
     return f"+{n(law['anchor'])}(d\u2212{int(law['k'])})\u00b2 \u2212{n(law['square'])}\u25a1 +{n(law['overlap'])} overlap"
 
 
 def squares_a_link(law: dict) -> float | None:
     """The number of squares a link likes best: least of -B s/4 + C s(s-1)/2 over whole s."""
-    b, c = float(law["square"]), float(law["overlap"])
+    b, c = float(law.get("square") or 0), float(law.get("overlap") or 0)
     if c <= 0:
         return None
     return min(range(0, 33), key=lambda s: (-b * s / 4 + c * s * (s - 1) / 2, s))
@@ -80,10 +204,22 @@ def checked(given: dict) -> dict:
 
 
 def floor(law: dict) -> float | None:
-    """The lowest energy a node can have under the law, by GSD's own reckoning (research/degree_screen.py)."""
+    """The lowest energy a node can have under the law, by GSD's own reckoning (research/degree_screen.py). None where it is not known, or not the same at every size."""
     from graph_scale_dynamics.research import degree_screen
+    if any(term["coeff"]["scale"] != "one" for term in spec(law)["terms"]):
+        return None
     try:
         with degree_screen.chords_counted():
             return degree_screen.floor_per_node(spec(law), 1024)
     except (ArithmeticError, KeyError, TypeError, ValueError):
         return None
+
+
+def _colder_with_size() -> dict:
+    """The control's energy, at so many times the beta at which a sheet of each size melts."""
+    found = spec(next(law for law in BUILT_IN if law.get("control")))
+    found["dynamics"].update(beta=COLDER * MELTS, beta_scale={"scale": PLUS, "r": COLDER * MELTS_BY})
+    return {**custom(found), "id": "d4n", "by_size": True, "name": "Degree 4, colder with size", "aims": "the same, at every size", "about": "The control's energy, at a temperature that follows N: a larger sheet melts sooner."}
+
+
+BUILT_IN.insert(2, _colder_with_size())

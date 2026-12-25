@@ -1,6 +1,6 @@
 "use strict";
 /* the dial */
-const heatOf = (l) => (l.betas ? `beta ${Object.values(l.betas).join(", ")} at N = ${Object.keys(l.betas).map(big).join(", ")}` : `beta ${l.beta}`);
+const heatOf = (l) => (l.card.spec.dynamics.zero_temperature ? "frozen: no temperature" : l.betas ? `beta ${Object.values(l.betas).join(", ")} at N = ${Object.keys(l.betas).map(big).join(", ")}` : `beta ${l.beta}`);
 const tooWarm = (l, n) => l.melts?.[n] > (l.betas?.[n] ?? l.beta);
 const ANGLES = { d3: -60, d4: -20, d5: 20, d6: 60 };
 function drawDial() {
@@ -18,7 +18,9 @@ function drawDial() {
   const law = S.state.laws.find((l) => l.id === S.law), needle = $("needle");
   needle.style.opacity = S.law in ANGLES ? 1 : 0; if (S.law in ANGLES) needle.style.transform = `rotate(${ANGLES[S.law]}deg)`;
   $("needlearc").setAttribute("stroke", hue(S.law));
-  $("lawsaid").innerHTML = `<div class="name">${esc(law.name)}: ${esc(law.aims)}</div><div class="eq">${esc(law.formula)}, ${esc(heatOf(law))}</div><p>${esc(law.about)} A link likes ${law.squares_a_link ?? "no"} squares best. GSD law <b>${esc(law.fingerprint)}</b>${law.by_size ? " but for the temperature" : ""}.</p>`;
+  if (S.carded !== law.card.law + law.name) { S.carded = law.card.law + law.name; $("lawcard").innerHTML = cardOf(law); }
+  tellCards();
+  $("lawsaid").innerHTML = `<div class="name">${esc(law.name)}: ${esc(law.aims)}</div><p>${esc(law.about)}${law.squares_a_link == null ? "" : ` A link likes ${law.squares_a_link} squares best.`} GSD law <b>${esc(law.fingerprint)}</b>.</p>`;
 }
 
 /* the table of laws by sizes */
@@ -38,7 +40,7 @@ function drawMatrix() {
     out += `<tr style="--hue:${hue(law.id)}"><th scope="row" data-law="${law.id}"><b>${esc(law.name)}${law.control ? ", the control" : ""}</b><span>${esc(law.aims)}</span></th>`;
     for (const n of sizes) {
       const c = cellOf(law.id, n);
-      if (!c || !c.runs && !c.going) { out += c?.asked ? `<td data-n="${big(n)}"><button type="button" data-law="${law.id}" data-n="${n}" aria-pressed="${law.id === S.law && n === S.n}"><span class="sub">${big(c.asked)} waiting</span>${tooWarm(law, n) ? `<span class="sub warm">too warm: melts below beta ${law.melts[n]}</span>` : ""}</button></td>` : `<td class="none" data-n="${big(n)}">${tooWarm(law, n) ? `no runs: a sheet of this size melts at beta ${law.beta}` : "no runs"}</td>`; continue; }
+      if (!c || !c.runs && !c.going) { out += c?.asked ? `<td data-n="${big(n)}"><button type="button" data-law="${law.id}" data-n="${n}" aria-pressed="${law.id === S.law && n === S.n}"><span class="sub">${big(c.asked)} waiting</span>${tooWarm(law, n) ? `<span class="sub warm">too warm: melts below beta ${law.melts[n]}</span>` : ""}</button></td>` : `<td class="none" data-n="${big(n)}">${tooWarm(law, n) ? `no runs: a sheet of this size melts at beta ${law.betas?.[n] ?? law.beta}` : "no runs"}</td>`; continue; }
       const [value, beside] = MEASURES[S.measure][1](c), shapes = c.ends.filter(([e]) => e !== "still going"), others = shapes.slice(2).reduce((sum, [, k]) => sum + k, 0),
         top = [...shapes.slice(0, 2).map(([e, k]) => `${esc(label(e))} ${k}`), others ? `other ${others}` : "", c.going ? `still going ${c.going}` : ""].filter(Boolean).join(", ");
       out += `<td data-n="${big(n)}"><button type="button" data-law="${law.id}" data-n="${n}" aria-pressed="${law.id === S.law && n === S.n}"><span class="big">${value} <small>${esc(beside)}</small></span><span class="sub">${top}</span>${tooWarm(law, n) ? `<span class="sub warm">too warm: melts below beta ${law.melts[n]}</span>` : ""}<span class="ends" data-tip="${esc(c.ends.map(([e, k]) => `${label(e)}: ${k}`).join("; "))}">${c.ends.map(([e, k]) => `<i class="${e === "still going" ? "onway" : ""}" style="flex:${k};--hue:${kindHue(e)}"></i>`).join("")}</span></button></td>`;
@@ -138,7 +140,7 @@ function drawTop() {
 }
 function choose(law, n) { S.law = law; if (n && cellOf(law, n)) S.n = n; else if (S.summary && !cellOf(law, S.n)) { const c = S.summary.cells.filter((x) => x.law === law).sort((a, b) => a.n - b.n)[0]; if (c) S.n = c.n; } S.picked = null; S.plotted = ""; store.set("law", S.law); store.set("n", S.n); drawCompare(); }
 function drawCompare() { if (!S.summary) return; drawDial(); drawMatrix(); drawCell(); showOnDial(); }
-const view = () => (["run", "engines", "study"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "compare");
+const view = () => { const at = location.hash.slice(1).split("=")[0]; return ["run", "engines", "study", "custom"].includes(at) ? at : "compare"; };
 let looking = false;
 async function look() {
   if (looking) return; looking = true;
@@ -150,9 +152,10 @@ async function look() {
     if (v === "run") { drawRun(); drawFailed(); }
     if (v === "engines") await drawRace();
     if (v === "study") await drawStudy();
+    if (v === "custom") drawCustom();
   } catch (w) { if (w instanceof TypeError) $("offline").hidden = false; else console.error(w); } finally { looking = false; }
 }
-function turn() { const v = view(); for (const s of document.querySelectorAll(".view")) s.hidden = s.id !== "view-" + v; for (const a of document.querySelectorAll("nav a")) a.dataset.view === v ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); if (S.state) { if (v === "compare") drawCompare(); look(); } }
+function turn() { const v = view(), law = location.hash.startsWith("#law=") && byHash(location.hash.slice(5)); if (law) { S.law = law.id; choose(law.id, S.n); } for (const s of document.querySelectorAll(".view")) s.hidden = s.id !== "view-" + v; for (const a of document.querySelectorAll("nav a")) a.dataset.view === v ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); if (S.state) { if (v === "compare") drawCompare(); look(); } }
 addEventListener("hashchange", turn);
 let sized; addEventListener("resize", () => { clearTimeout(sized); sized = setTimeout(() => { if (view() === "compare" && S.summary) drawCell(); if (O?.film) drawTimeline(O); }, 150); });
 document.addEventListener("click", (e) => {
