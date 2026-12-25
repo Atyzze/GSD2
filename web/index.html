@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GSD dial lab</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='none' stroke='%23257de0' stroke-width='4'/%3E%3Cpath d='M16 16L23 8' stroke='%23ea6a26' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>GSD dial lab <span id="build"></span></h1>
+  <nav aria-label="Views">
+    <a href="#compare" data-view="compare">Compare</a>
+    <a href="#run" data-view="run">Run</a>
+    <a href="#engines" data-view="engines">Engines</a>
+    <a href="#study" data-view="study">Optimizations</a>
+  </nav>
+  <div class="queue" id="queue" aria-live="polite"></div>
+  <button class="quiet" id="theme" type="button" title="Switch between light and dark">Light or dark</button>
+</header>
+<p class="offline" id="offline" hidden>The lab does not answer. Start it with <code>uv run python run.py</code> in its folder; this page goes on by itself.</p>
+
+<main>
+<section id="view-compare" class="view">
+  <div class="bench">
+    <div class="dialside">
+      <div class="dial" id="dial">
+        <svg id="dialring" viewBox="0 0 400 400" role="radiogroup" aria-label="Target degree"></svg>
+        <canvas id="shape" aria-label="A run of the chosen law, replayed in three dimensions"></canvas>
+      </div>
+      <p class="shapesaid" id="shapesaid"></p>
+      <div id="lawsaid" class="lawsaid"></div>
+    </div>
+    <div class="matrixside">
+      <div class="matrixhead">
+        <div class="pick" role="group" aria-label="What the table shows" id="measures"></div>
+        <div class="filters">
+          <label>Engine <select id="f-engine"></select></label>
+          <label>Start <select id="f-start"></select></label>
+        </div>
+      </div>
+      <div id="matrix"></div>
+      <p class="foot" id="matrixfoot"></p>
+    </div>
+  </div>
+  <div id="cell" class="cell"></div>
+</section>
+
+<section id="view-run" class="view" hidden>
+  <div class="runcols">
+    <form id="ask" class="ask" autocomplete="off">
+      <h2>Start runs</h2>
+      <fieldset><legend>Laws</legend><div id="a-laws" class="lawpick"></div>
+        <details id="own"><summary>Add a setting of your own</summary>
+          <div class="ownform">
+            <label>Target degree <input name="k" type="number" min="1" max="32" value="4"></label>
+            <label>Degree weight <input name="anchor" type="number" step="any" value="5"></label>
+            <label>Square weight <input name="square" type="number" step="any" value="6"></label>
+            <label>Overlap weight <input name="overlap" type="number" step="any" value="1"></label>
+            <label>Beta <input name="beta" type="number" step="any" value="4"></label>
+            <label>Share of swaps <input name="swap" type="number" step="any" min="0" max="0.9" value="0.15"></label>
+            <p id="ownsaid" class="hint"></p>
+            <button type="button" id="ownadd">Add this law</button>
+          </div>
+        </details>
+      </fieldset>
+      <fieldset><legend>Sizes</legend><div id="a-sizes" class="line"></div></fieldset>
+      <fieldset class="line"><legend>Seeds</legend>
+        <label>from <input id="a-first" type="number" min="0" value="0"></label>
+        <label>how many <input id="a-seeds" type="number" min="1" max="10000" value="100"></label>
+      </fieldset>
+      <fieldset class="line"><legend>Start and engine</legend>
+        <label>start <select id="a-start"></select></label>
+        <label>engine <select id="a-engine"></select></label>
+      </fieldset>
+      <p class="hint" id="a-enginesaid"></p>
+      <fieldset class="line"><legend>A run ends</legend>
+        <select id="a-until" aria-label="A run ends"><option value="floor">when it rests on the floor</option><option value="gsd">by GSD's own rule, also where its energy stays level</option></select>
+      </fieldset>
+      <p class="hint">Runs take turns, so a slow one never blocks the rest: half a minute each, then a minute, then two, and so on, always going on from the same move. Among equals, what you asked for last goes first.</p>
+      <details><summary>Set limits (there are none)</summary>
+        <div id="a-limits" class="sizes"></div>
+        <label class="secs">Seconds at most <input id="a-seconds" type="number" min="0" placeholder="none"></label>
+        <p class="hint">GSD lengthens a run by doubling it from 250 sweeps, so a sweep limit is rounded down to one of those lengths. A run that hits a limit is read as it stands.</p>
+      </details>
+      <button class="go" id="a-go">Start</button>
+      <p class="said" id="a-said" role="status"></p>
+    </form>
+    <div class="now">
+      <div class="nowhead"><h2>Running now</h2>
+        <label class="workers">Workers <input id="workers" type="number" min="1" max="256"></label></div>
+      <div id="running"></div>
+      <h2>Asked for</h2>
+      <div id="batches"></div>
+      <div id="failed"></div>
+    </div>
+  </div>
+</section>
+
+<section id="view-engines" class="view" hidden>
+  <div class="racehead">
+    <h2>Engine race</h2>
+    <p>Every engine goes on from the same graph. Speed is tries a second on one core, so an engine that makes every try and one that skips the refused ones share one axis.</p>
+    <div class="raceask" id="raceask"></div>
+    <p class="said" id="racesaid" role="status"></p>
+  </div>
+  <div class="racepick"><div class="pick" id="racelaws" role="group" aria-label="Law"></div></div>
+  <div id="racechart"></div>
+  <div id="racetable"></div>
+  <h2>What runs here</h2>
+  <div id="enginelist"></div>
+</section>
+
+<section id="view-study" class="view" hidden>
+  <div class="studyhead">
+    <h2>Which setting makes a torus or Klein bottle soonest, and where does it stop working?</h2>
+    <p>Degree 4 only, from the empty and from a random start. The final state is a perfect sheet: every node with four links, every link in two squares, closed as tori and Klein bottles. Only ratios count: doubling square, overlap and anchor is the same as halving the temperature.</p>
+    <div class="line"><button class="go" id="st-go" type="button">Start the study</button>
+      <label>Depth <select id="st-depth"></select></label>
+      <label>Sizes <select id="st-sizes"><option value="64,256">N = 64 and 256</option><option value="64">N = 64 only</option></select></label>
+      <label>Cores <input id="st-cores" type="number" min="1" max="256"></label>
+      <button class="quiet" id="st-forget" type="button" hidden>Start over</button></div>
+    <p class="said" id="st-said" role="status"></p>
+    <ol class="steps" id="st-steps"></ol>
+    <div id="st-failed"></div>
+  </div>
+  <div class="panelbox"><h2 id="st-answerhead">The answer so far</h2><div id="st-answer"></div></div>
+  <div class="racepick"><div class="pick" id="st-n" role="group" aria-label="Size"></div> <div class="pick" id="st-by" role="group" aria-label="What is counted"></div></div>
+  <div class="panelbox"><h2>Temperature</h2><div class="plots" id="st-temp"></div></div>
+  <div class="panelbox"><h2>The other terms</h2><p class="hint">Each moved alone, at the best fixed temperature of this size.</p><div class="quads" id="st-terms"></div></div>
+  <div class="panelbox"><h2>Breaking points</h2><p class="hint">How far each term of the law as it is can be moved alone. The axis is in multiples of its value in the law.</p><div id="st-breaking"></div></div>
+  <div class="panelbox"><h2>Map</h2><div class="plots" id="st-map"></div></div>
+</section>
+</main>
+<div id="tip" role="tooltip" hidden></div>
+<dialog id="graphbox" aria-labelledby="graphsaid">
+  <div class="graphbar"><div><p id="graphsaid"></p><p id="graphnow" aria-live="polite"></p></div><div class="acts"><button type="button" class="go small" id="g-first" hidden>Run this seed first</button><button type="button" id="graphclose">Close</button></div></div>
+  <div class="stage"><canvas id="graphcanvas" aria-label="The graph in three dimensions. Drag to turn it, scroll to come nearer."></canvas><div id="g-reads"></div></div>
+  <svg id="timeline" aria-label="The film: press or drag to go to a moment"></svg>
+  <div class="control"><div class="pick" id="g-mode" role="group" aria-label="What is shown" hidden><button type="button" data-mode="replay" aria-pressed="true">Replay</button><button type="button" data-mode="live" aria-pressed="false">Live</button></div>
+    <button type="button" id="g-play">Pause</button><label>Speed <select id="g-speed"><option value="0.35">slow</option><option value="1" selected>normal</option><option value="2.5">fast</option></select></label><label><input type="checkbox" id="g-spin" checked> Keep turning</label><label><input type="checkbox" id="g-faces" checked> Fill the squares</label></div>
+  <div id="graphfacts"></div>
+</dialog>
+<script src="base.js"></script>
+<script src="player.js"></script>
+<script src="shapes.js"></script>
+<script src="cell.js"></script>
+<script src="study.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

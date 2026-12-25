@@ -1,0 +1,6 @@
+[package]
+name = "gsd_engine_vector"
+version = "0.1134.0"
+
+[package.metadata.gsd]
+science = "0.840.0"

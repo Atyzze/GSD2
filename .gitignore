@@ -1,0 +1,7 @@
+# what the lab makes on this machine
+/data/
+/gsd/var/
+/gsd/engine_rs/target/
+.venv/
+__pycache__/
+*.pyc

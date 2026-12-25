@@ -1,0 +1,163 @@
+"""Everything about looking at single runs: putting one ahead of all others, seeing it live, and the films."""
+from __future__ import annotations
+
+import json
+import time
+
+from . import film, worker
+from .store import unpacked
+
+WATCHED_FOR = 6.0  # seconds after the page last asked to see a run live
+LOOKS = ("looks", "share", "pieces", "words")
+
+
+class Watching:
+    """The part of the server that Lab takes in."""
+
+    # ---- one run ahead of all others
+
+    def first(self, given: dict) -> dict:
+        """Puts a run at the head of the queue, or back in it. It gets a core at once, takes no turns and gives way to nobody; the run that made room is saved."""
+        run, on = int(given["id"]), bool(given.get("on", True))
+        with self.lock:
+            found = self.store.ask("SELECT status FROM runs WHERE id=?", run)
+            if not found or found[0]["status"] not in ("queued", "running"):
+                raise ValueError("that run is not waiting or running")
+            at = time.time() if on else 0.0
+            self.store.do("UPDATE runs SET first=? WHERE id=?", at, run)
+            for one in self.workers.values():
+                if one["run"] == run:
+                    one["job"]["first"], one["began"] = at, time.time()
+        return {"id": run, "first": on}
+
+    def grow(self, given: dict) -> dict:
+        """The next seed of a cell, first in line: the first of those that still wait to begin, else one that nobody asked for yet. Or the one named."""
+        law, n = self.law(str(given["law"])), int(given["n"])
+        start, engine = str(given.get("start") or "empty"), str(given.get("engine") or "auto")
+        if given.get("seed") in (None, ""):
+            [last] = self.store.ask("SELECT MAX(seed) AS seed, MIN(CASE WHEN status='queued' AND goes IS NULL AND turns=0 AND first=0 THEN seed END) AS waits FROM runs WHERE law=? AND n=? AND start=? AND engine=?", law["id"], n, start, engine)
+            seed = last["waits"] if last["waits"] is not None else 0 if last["seed"] is None else last["seed"] + 1
+        else:
+            seed = int(given["seed"])
+        paused = self.paused
+        self.ask_for({"laws": [law["id"]], "sizes": [n], "first_seed": seed, "seeds": 1, "start": start, "engine": engine, "until": "floor"})
+        self.paused = paused
+        [row] = self.store.ask("SELECT id, status FROM runs WHERE law=? AND n=? AND seed=? AND start=? AND engine=? AND status NOT IN ('failed', 'cancelled') ORDER BY id DESC LIMIT 1", law["id"], n, seed, start, engine)
+        if row["status"] in ("queued", "running"):
+            self.first({"id": row["id"]})
+        return {"id": row["id"], "seed": seed}
+
+    @staticmethod
+    def _there(one: dict) -> bool:
+        """Does the run of this worker stand at the lowest energy of its law, as far as it told?"""
+        above = (one["goes"] or {}).get("above")
+        return above is not None and above <= 1e-9
+
+    def _make_room(self, count: int, turn: float) -> None:
+        """Saves as many running runs as those that go first need, the ones nearest the end of their turn before others, and those at the lowest energy last."""
+        busy = [one for one in self.workers.values() if one["run"] is not None]
+        idle = sum(one["ready"] and one["run"] is None for one in self.workers.values())
+        coming = sum(one["run"] in self.stopping for one in busy)
+        others = [one for one in busy if one["run"] not in self.stopping and not one["job"]["first"]]
+        others.sort(key=lambda one: (self._there(one), -(time.time() - one["began"]) / (turn * 2 ** one["job"]["turns"])))
+        for one in others[:max(0, count - idle - coming)]:
+            self._stop_run(one["run"], "queued")
+
+    # ---- how a run goes
+
+    @staticmethod
+    def _merge(one: dict, found: dict) -> None:
+        """A worker tells two things: at the end of a stretch how the run goes, and every few seconds what its graph looks like."""
+        held = one["goes"] or {}
+        if "curve" in found:
+            one["goes"] = {**{key: held[key] for key in LOOKS if key in held}, **found}
+        elif held:
+            floor, curve = held.get("floor_a_node"), held["curve"]
+            degree = round(2 * found.pop("links") / one["job"]["n"], 3)
+            if found["sweeps"] > 1.03 * curve[-1][0]:
+                curve = [*curve, [found["sweeps"], round(found["energy_a_node"], 5), degree]]
+            one["goes"] = {**held, **found, "mean_degree": degree, "above": None if floor is None else round(found["energy_a_node"] - floor, 6), "curve": curve}
+
+    # ---- live
+
+    def watch_file(self, run: int):
+        return self.data / "tmp" / f"{run}.watch"
+
+    def now_file(self, run: int):
+        return self.data / "tmp" / f"{run}.now"
+
+    def _forget_the_watched(self) -> None:
+        for run, last in list(self.watches.items()):
+            if time.time() - last > WATCHED_FOR:
+                del self.watches[run]
+                self.watch_file(run).unlink(missing_ok=True)
+                self.now_file(run).unlink(missing_ok=True)
+
+    def live(self, run: int) -> dict:
+        """A run as it is this moment. Asking is what makes its worker show it."""
+        found = self.store.ask("SELECT id, n, status, first, near, turns, batch, place FROM runs WHERE id=?", run)
+        if not found:
+            raise ValueError("no such run")
+        [row] = found
+        with self.lock:
+            one = next((one for one in self.workers.values() if one["run"] == run), None)
+            goes = one["goes"] if one else None
+            if row["status"] in ("running", "queued"):
+                self.watch_file(run).touch()
+                self.watches[run] = time.time()
+        ahead = None
+        if row["status"] == "queued":
+            [ahead] = self.store.ask("SELECT COUNT(*) AS count FROM runs WHERE status='queued' AND (first>? OR first=? AND (near>? OR near=? AND (turns<? OR turns=? AND (batch>? OR batch=? AND (place<? OR place=? AND id<?)))))",
+                                     row["first"], row["first"], row["near"], row["near"], row["turns"], row["turns"], row["batch"], row["batch"], row["place"], row["place"], run)
+        return {"id": run, "status": row["status"], "first": row["first"] > 0, "turns": row["turns"], "goes": goes, "now": film.read_now(self.now_file(run)) if row["status"] == "running" else None,
+                "ahead": None if ahead is None else ahead["count"], "paused": self.paused, "busy": sum(one["run"] is not None for one in self.workers.values())}
+
+    def forecast(self, law: str, n: int, engine: str, start: str) -> dict:
+        """What became of the ended seeds of a cell that once looked as others look now: for each look of a graph that was not at its end, how often it led to which end, every frame of their films counted once."""
+        ends, looks, filmed = {}, {}, 0
+        for row in self.store.ask("SELECT id, json_extract(result, '$.end') AS end, json_extract(result, '$.reached') AS reached FROM runs WHERE status='done' AND law=? AND n=? AND engine=? AND start=?", law, n, engine, start):
+            if not row["reached"]:
+                continue
+            ends[row["end"]] = ends.get(row["end"], 0) + 1
+            seen = self.seen.get(row["id"])
+            if seen is None:
+                _n, frames = film.split(film.read_raw(worker.film_file(self.data, row["id"])))
+                if not frames:
+                    continue
+                seen = {}
+                for _sweeps, frame in frames:
+                    name, share = film.told_of(frame)
+                    if name and share < 1.0:
+                        seen[name] = seen.get(name, 0) + 1
+                self.seen[row["id"]] = seen
+            filmed += 1
+            for name, count in seen.items():
+                held = looks.setdefault(name, {})
+                held[row["end"]] = held.get(row["end"], 0) + count
+        return {"ends": ends, "looks": looks, "filmed": filmed}
+
+    # ---- films
+
+    def film(self, run: int, after: int) -> tuple[bytes, dict]:
+        """(bytes, facts): the frames of a run's film from number `after` on, with the last graph it was saved with at its end."""
+        found = self.store.ask("SELECT id, law, n, status, result, goes, edges FROM runs WHERE id=?", run)
+        if not found:
+            raise ValueError("no such run")
+        [row] = found
+        own = worker.film_file(self.data, run)
+        stamp = ((own.stat().st_mtime_ns, own.stat().st_size) if own.is_file() else None, row["status"], row["goes"] and hash(row["goes"]))
+        with self.lock:
+            held = self.films.get(run)
+        if held is None or held[0] != stamp:
+            frames = [frame for _sweeps, frame in film.split(film.read_raw(own))[1]]
+            told = json.loads(row["result"] or row["goes"] or "{}")
+            stands = row["edges"] is not None and (row["status"] in ("done", "queued") or not frames)
+            if stands and (row["status"] == "done" or not frames or film.sweeps_of(frames[-1]) < told.get("sweeps", 0) * (1 - 1e-9)):
+                frames = film.ended_in(frames, row["n"], unpacked(row["edges"]), told, self.law(row["law"]))
+            held = (stamp, frames)
+            with self.lock:
+                self.films[run] = held
+                while len(self.films) > 120:
+                    del self.films[next(iter(self.films))]
+        frames = held[1]
+        return film.HEAD.pack(film.MARK, row["n"], 2) + b"".join(frames[max(0, after):]), {"Frames": len(frames), "Status": row["status"]}
