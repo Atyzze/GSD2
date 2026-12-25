@@ -129,7 +129,7 @@ function racePanel(rows, n, lo, hi, label) {
 /* the top line, and the beat */
 function tellBuild(who) {
   if (S.build && S.build !== who.lab) { location.reload(); return; } /* another build of the lab answers now: its own page goes with it */
-  S.build = who.lab; $("build").textContent = `build ${who.lab}`; $("build").dataset.tip = `The lab\u2019s own build. The engines, laws and probes are those of GSD build ${who.build}.`;
+  S.build = who.lab; $("build").textContent = `GSDv2b${who.lab}`; document.title = `GSDv2b${who.lab}`; $("build").dataset.tip = `The lab\u2019s own build. The engines, laws and probes are those of GSD build ${who.build}.`;
 }
 function drawTop() {
   const c = S.state.counts, open = (c.queued || 0) + (c.running || 0), done = c.done || 0, st = S.state;

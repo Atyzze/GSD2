@@ -1,7 +1,7 @@
 """One run, made the way GSD's own worker makes it (graph_scale_dynamics/services/worker/child.py) without its database.
 
 The policy of a run is study 204's to the letter (policies.json was written out by GSD's own job_creation.one_shot_policy). What the lab adds is
-when a run ends: it goes on until it rests at the lowest energy of its law, or, if asked, until GSD's own rule calls it settled, or to a limit in
+when a run ends: on the move that reaches the lowest energy of its law, or, if asked, until GSD's own rule calls it settled, or to a limit in
 sweeps or seconds. A result says which of these it was.
 """
 from __future__ import annotations
@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import BUILD, DATA, laws
 from . import cubes as C
-from .film import CAMERA, Filmed
+from .film import CAMERA, FLOOR, AtTheFloor, Filmed
 from graph_scale_dynamics.research import closed_sheets
 from graph_scale_dynamics.engine import engine as E
 from graph_scale_dynamics.scaleflow import settled
@@ -83,18 +83,19 @@ def simulate_with(engine: str, policy: dict):
     return _over(engine, None), {key: value for key, value in policy.items() if key not in ("quiet_phase", "run_report")}
 
 
-class OnTheFloor(Exception):
-    pass
-
-
-def lives_on_the_floor(state: dict, floor: float | None) -> bool:
-    """GSD calls a run ended on the floor where no look of the last fifth of it stands higher. Some floor graphs (many at degree 5) flicker off it and straight back for ever, and never pass that. So, at the end of a doubling: on the floor now, and at most of that doubling's looks."""
-    if floor is None or state.get("in_chunk"):
-        return False
-    rows = state["checkpoint"]["chains"][0]["trajectory"]
-    late = [float(row["energy"]) for row in rows if 2 * int(row["move"]) >= int(rows[-1]["move"])]
-    near = floor + settled.SAME * max(1.0, abs(floor))
-    return len(late) >= 8 and late[-1] <= near and 2 * sum(energy <= near for energy in late) > len(late)
+def ended_there(state: dict | None, end: AtTheFloor, n: int) -> dict:
+    """The state of a run at the move that reached the floor: what GSD last saved, and what came since."""
+    from copy import copy
+    [chain] = (state or {"checkpoint": {"chains": [{"trajectory": [], "accepted": {}}]}})["checkpoint"]["chains"]
+    rows = [dict(row) for row in chain["trajectory"]]
+    since = rows[-1]["move"] if rows else -1
+    rows += [row for row in FLOOR.rows if since < row["move"] < end.moves - 1]
+    rows.append({"move": max(0, end.moves - 1), "energy": end.energy, "mean_degree": 2.0 * len(end.edges) / n})
+    accepted = dict(chain.get("accepted") or {})
+    accepted["swap"] = int(accepted.get("swap") or 0) + FLOOR.changes  # only the sum of the three is kept with a result
+    whole = copy(state) if state else {}
+    whole["checkpoint"] = dict((state or {}).get("checkpoint") or {}, chains=[dict(chain, edge_list=[list(pair) for pair in end.edges], energy=end.energy, trajectory=rows, accepted=accepted)])
+    return whole
 
 
 def how_it_goes(state: dict, n: int, floor: float | None) -> dict | None:
@@ -307,8 +308,11 @@ def run(job: dict, *, tell=None, looks=None, stop_file: Path | str | None = None
             told = how_it_goes(held["state"], n, floor)
             if told is not None:
                 tell(told)
-        if job.get("until") != "gsd" and lives_on_the_floor(held["state"], lowest):
-            raise OnTheFloor
+        FLOOR.changes, FLOOR.rows = 0, []
+        energy = float(found["checkpoint"]["chains"][0]["energy"])
+        if FLOOR.met(energy):  # by an engine that is not looked at move by move
+            [chain] = found["checkpoint"]["chains"]
+            raise AtTheFloor(int(chain["trajectory"][-1]["move"]) + 1 if chain["trajectory"] else 1, [tuple(pair) for pair in chain["edge_list"]], energy)
 
     def film_the_end(found: dict, last: bool = True) -> None:
         [chain] = found["checkpoint"]["chains"]
@@ -335,12 +339,15 @@ def run(job: dict, *, tell=None, looks=None, stop_file: Path | str | None = None
         with P.lowest_as_asked(policy):
             lowest = settled.lowest_of(spec, n)
             floor = None if lowest is None else round(lowest / n, 6)
+            FLOOR.set(None if job.get("until") == "gsd" else lowest, spec)
             envelope = P.to_its_end(go, spec, one_shot=policy, resume=state, on_chunk=on_chunk) if job.get("until") == "gsd" else to_the_floor(go, spec, policy, resume=state, on_chunk=on_chunk)
         film_the_end({"checkpoint": envelope["sampling_checkpoint"]})
         made = result_of(job, law, spec, policy, envelope=envelope, state=None, reason="", cpu=spent())
-    except OnTheFloor:
-        film_the_end(held["state"])
-        made = result_of(job, law, spec, policy, envelope=None, state=held["state"], reason="on the floor", cpu=spent())
+    except AtTheFloor as end:
+        FLOOR.level = None
+        there = ended_there(held["state"], end, n)
+        film_the_end(there)
+        made = result_of(job, law, spec, policy, envelope=None, state=there, reason="on the floor", cpu=spent())
     except StopRequested:
         if not late["now"]:
             raise Stopped(held["state"]) from None
@@ -349,6 +356,7 @@ def run(job: dict, *, tell=None, looks=None, stop_file: Path | str | None = None
         film_the_end(held["state"])
         made = result_of(job, law, spec, policy, envelope=None, state=held["state"], reason="out of time", cpu=spent())
     finally:
+        FLOOR.set(None)
         CAMERA.cut()
         if watch is not None:
             watch.cancel()

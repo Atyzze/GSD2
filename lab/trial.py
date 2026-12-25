@@ -32,8 +32,8 @@ from graph_scale_dynamics.research import quiet_moves as Q
 from graph_scale_dynamics.research import sheet_moves as S
 
 STEPS_A_COOLING = 24  # temperatures on the way from hot to cold
-AT_A_TIME, AT_A_TIME_COLD = 4096, 256  # changes in one call of the engine
-IN_VAIN, IN_VAIN_BABE = {64: 350, 128: 1500, 256: 5000}, 1500  # draws for one change, from which on weighing every move is quicker
+AT_A_TIME, AT_A_TIME_COLD, AT_A_TIME_LARGE = 4096, 256, 2048  # changes in one call of the engine
+IN_VAIN, IN_VAIN_BABE, IN_VAIN_LARGE = {64: 350, 128: 1500, 256: 5000}, 1500, 3500  # draws for one change, from which on weighing every move is quicker; the last one above 256 nodes
 A_CHANGE = 60  # what a change costs the draws engine besides, in draws
 SAME = 1e-6
 STARTS = ("empty", "random")
@@ -66,7 +66,7 @@ class Engine:
         return self.scaled is not None and self.n > 64 and beta * self.unit >= 3.75
 
     def _most(self, beta: float) -> int:
-        return IN_VAIN_BABE if self._by_babe(beta) else next((most for size, most in IN_VAIN.items() if self.n <= size), 5000)
+        return (IN_VAIN_BABE if self.n <= 256 else IN_VAIN_LARGE) if self._by_babe(beta) else next((most for size, most in IN_VAIN.items() if self.n <= size), 5000)
 
     def at(self, beta: float) -> None:
         """A new temperature. The engine that was the better one just before goes on."""
@@ -77,7 +77,7 @@ class Engine:
         return self._draw(beta, edges, key, last, to) if self.drawing else self._weigh(beta, edges, key, last, to)
 
     def _weigh(self, beta, edges, key, last, to):
-        most = AT_A_TIME if self.given is None else AT_A_TIME_COLD
+        most = AT_A_TIME if self.given is None else AT_A_TIME_COLD if self.n <= 256 else AT_A_TIME_LARGE
         babe, least = self._by_babe(beta), 20.0 * self.n
         if self.told != (babe, beta):
             self.told, self.spec = (babe, beta), laws.spec({**self.scaled, "beta": beta * self.unit} if babe else {**self.law, "beta": beta})
@@ -127,7 +127,7 @@ def key_of(seed: int, n: int, start: str) -> int:
 # ---- the temperature
 
 def beta_at(plan: dict, share: float) -> float:
-    """Between hot (share 0) and cold (share 1). 'temperature': T falls evenly. 'beta': 1/T rises evenly. 'log': T falls by the same factor in equal times."""
+    """Between hot (share 0) and cold (share 1); `hot` may be the colder one, and then it is warmed. 'temperature': T falls evenly. 'beta': 1/T rises evenly. 'log': T falls by the same factor in equal times."""
     hot, cold, shape = float(plan["hot"]), float(plan["cold"]), plan.get("shape", "log")
     if shape == "temperature":
         return 1.0 / (1.0 / hot + (1.0 / cold - 1.0 / hot) * share)
@@ -136,11 +136,11 @@ def beta_at(plan: dict, share: float) -> float:
     return hot * (cold / hot) ** share
 
 
-def stairs(plan: dict | None, beta: float, found=lambda: False):
+def stairs(plan: dict | None, beta: float):
     """(sweeps at which a stretch ends, its beta, sweeps at which the cooling it belongs to ends), without end.
     None or {"kind": "fixed"}: one temperature.
     "cool": from hot to cold in `over` sweeps, then cold for good.
-    "again": the same over and over, each time `grow` times as long, until a sheet stands; then that cooling is ended and it stays cold."""
+    "again": the same over and over, each time `grow` times as long."""
     if not plan or plan.get("kind", "fixed") == "fixed":
         yield math.inf, beta, 0.0
         return
@@ -149,7 +149,7 @@ def stairs(plan: dict | None, beta: float, found=lambda: False):
         for step in range(STEPS_A_COOLING):
             yield begun + over * (step + 1) / STEPS_A_COOLING, beta_at(plan, (step + 0.5) / STEPS_A_COOLING), begun + over
         begun, over = begun + over, over * float(plan.get("grow", 1.0))
-        if plan["kind"] == "cool" or found():
+        if plan["kind"] == "cool":
             yield math.inf, float(plan["cold"]), begun
             return
 
@@ -195,26 +195,36 @@ def sheet_energy(law: dict, n: int) -> float:
 
 # ---- the trial
 
-def trial(law: dict, n: int, start: str, seed: int, plan: dict | None = None, *, sweeps: float, work: float, hold: float = 1.0, least_hold: float = 1000.0, stop_file=None, curve: bool = False) -> dict:
-    """Until a perfect sheet stands, and then as long again (`hold` times as long, `least_hold` sweeps at least, and to the end of a cooling) to see whether it stays. Or until `sweeps` or `work` (Engine.work) are used up."""
-    began = time.process_time()
-    links = {(a, b) if a < b else (b, a) for a, b in links_of_the_start(start, n, seed)}
-    energy, want, key = E.configuration_energy(laws.spec({**law, "beta": 4.0}), n, sorted(links)), sheet_energy(law, n), key_of(seed, n, start)
-    last, made, hit, tried, end = 0.0, 0, None, 0, float(sweeps) * n
-    stood, since, path, marks = 0.0, None, [(0.0, energy / n)], 1.0
-    why = "sweeps"
-    engine, edges = Engine(law, n), np.array(sorted(links), dtype=np.int32).reshape(-1, 2)
-    for until, beta, cooled in stairs(plan, float(law.get("beta") or 0.0), lambda: hit is not None):
+def trial(law: dict, n: int, start: str, seed: int, plan: dict | None = None, *, sweeps: float, work: float, stop_file=None, curve: bool = False, state: dict | None = None) -> dict:
+    """Until the first perfect sheet stands, to the move, or until `sweeps` or `work` (Engine.work) are used up. Where the stop file appears it gives back a state;
+    a trial that goes on from it is the trial that was not stopped: the engines' random numbers hang on the seed and the move alone."""
+    began, before = time.process_time(), float((state or {}).get("cpu") or 0.0)
+    engine, key, want = Engine(law, n), key_of(seed, n, start), sheet_energy(law, n)
+    if state is None:
+        links = {(a, b) if a < b else (b, a) for a, b in links_of_the_start(start, n, seed)}
+        edges, energy = np.array(sorted(links), dtype=np.int32).reshape(-1, 2), E.configuration_energy(laws.spec({**law, "beta": 4.0}), n, sorted(links))
+        last, made, tried, path, marks = 0.0, 0, 0, [(0.0, energy / n)], 1.0
+    else:
+        edges, energy = np.array(state["edges"], dtype=np.int32).reshape(-1, 2), state["energy"]
+        last, made, tried, path, marks = state["last"], state["made"], state["tried"], [tuple(row) for row in state["path"]], state["marks"]
+        engine.work, engine.drawing, engine.bound = state["work"], state["drawing"], state["bound"]
+    hit, end, why = None, float(sweeps) * n, "sweeps"
+
+    def spent() -> float:
+        return round(before + time.process_time() - began, 4)
+    for until, beta, _cooled in stairs(plan, float(law.get("beta") or 0.0)):
         stop = min(until * n, end)
+        if last >= stop and stop < end:
+            continue  # a stretch that lies behind a trial that goes on
         engine.at(beta)
-        while last < stop:
+        while last < stop and hit is None:
             if stop_file is not None and os.path.exists(stop_file):
-                return {"stopped": True}
+                return {"stopped": True, "state": {"edges": edges.tolist(), "energy": energy, "last": last, "made": made, "tried": tried, "path": path, "marks": marks, "work": engine.work, "drawing": engine.drawing, "bound": engine.bound, "cpu": spent()}}
             (whens, prices, who), edges_now, at_now, done = engine.go(beta, edges, key, last=last, to=stop)
             if len(whens):
                 levels = energy + np.cumsum(prices)
                 there = np.abs(levels - want) < SAME * max(1.0, abs(want))
-                if hit is None and there.any() and tried < 400:
+                if there.any() and tried < 400:
                     held, read = {(a, b) if a < b else (b, a) for a, b in edges.tolist()}, 0
                     for place in np.flatnonzero(there).tolist():
                         for row in who[read:place + 1].tolist():
@@ -223,41 +233,25 @@ def trial(law: dict, n: int, start: str, seed: int, plan: dict | None = None, *,
                         tried += 1
                         name = sheet_name(n, held)
                         if name is not None:
-                            hit = {"sweeps": float(whens[place]) / n, "changes": made + place + 1, "shape": name, "cpu": time.process_time() - began, "beta": beta}
-                            since = float(whens[place])
-                            end = min(end, max(float(whens[place]) * (1 + hold), float(whens[place]) + least_hold * n, (cooled + least_hold) * n if cooled else 0.0))
+                            hit = {"sweeps": float(whens[place]) / n, "changes": made + place + 1, "shape": name, "cpu": spent(), "beta": beta}
                             break
-                if hit is not None:  # how long the graph stood at the sheet's energy since
-                    first = max(0, hit["changes"] - made)
-                    for when, ok in zip(np.minimum(whens[first:], end).tolist(), there[first:].tolist()):
-                        if since is not None and when > since:
-                            stood += when - since
-                        since = when if ok else None
                 if curve:
-                    while whens[-1] / n >= marks:
+                    while whens[-1] / n >= marks and (hit is None or marks <= hit["sweeps"]):
                         place = int(np.searchsorted(whens, marks * n, side="right"))
                         path.append((round(marks, 2), round(float(levels[place - 1] if place else energy) / n, 5)))
                         marks *= 10 ** 0.1
                 energy = float(levels[-1])
                 made += len(whens)
-            edges, stop = edges_now, min(stop, end)
+            edges = edges_now
             last = stop if done else float(at_now)  # where nothing more happens in a stretch, the next one draws anew from its beginning
             if engine.work >= work and hit is None:
                 why = "work"
                 break
-        if last >= end or why == "work":
+        if hit is not None or last >= end or why == "work":
             break
-    links = {(a, b) if a < b else (b, a) for a, b in edges.tolist()}
+    out = {"ended": why, "sweeps": max(1.0, end if why == "sweeps" else last) / n, "changes": made, "work": round(engine.work), "cpu": spent(), "energy_a_node": round(energy / n, 5), "above": round((energy - want) / n, 5), "links": len(edges), "shape": None}
     if hit is not None:
-        if since is not None and end > since:
-            stood += end - since
-        why = "sheet"
-    spent = max(1.0, end if hit is not None or why == "sweeps" else last) / n
-    out = {"ended": why, "sweeps": spent, "changes": made, "work": round(engine.work), "cpu": round(time.process_time() - began, 4), "energy_a_node": round(energy / n, 5), "above": round((energy - want) / n, 5),
-           "links": len(links), "shape": sheet_name(n, links) if abs(energy - want) < SAME * max(1.0, abs(want)) else None}
-    if hit is not None:
-        out["hit"] = {**hit, "cpu": round(hit["cpu"], 4)}
-        out["stood"] = round(stood / max(1.0, end - hit["sweeps"] * n), 4)
+        out.update(ended="sheet", sweeps=hit["sweeps"], changes=hit["changes"], energy_a_node=round(want / n, 5), above=0.0, links=2 * n, shape=hit["shape"], hit=hit)
     if curve:
         out["curve"] = path
     return out

@@ -3,7 +3,7 @@ revision = 3
 requires-python = ">=3.12"
 
 [[package]]
-name = "gsd-dial-lab"
+name = "gsdv2"
 version = "5"
 source = { virtual = "." }
 dependencies = [

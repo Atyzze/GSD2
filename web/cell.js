@@ -55,7 +55,7 @@ function drawRoom(c, side) {
   const count = lists.reduce((a, l) => a + l.length, 0), taken = lists.map(() => 0), picks = [];
   while (picks.length < Math.min(slots, count)) lists.forEach((l, i) => { if (picks.length < slots && taken[i] < l.length) picks.push([i, taken[i]++]); });
   const chosen = picks.map(([i, r]) => lists[i][(r + G.page[side] * taken[i]) % lists[i].length]);
-  if (open) { tellForecast(kinds); const there = all.filter((p) => p.going && atLowest(p)).length; $("resting").textContent = !there ? "" : there === 1 ? "One of these stands at the lowest energy right now. It moves up once it has rested there." : `${there} of these stand at the lowest energy right now. They move up once they have rested there.`; }
+  if (open) { tellForecast(kinds); const there = all.filter((p) => p.going && atLowest(p)).length; $("resting").textContent = !there ? "" : there === 1 ? "One of these was saved at the lowest energy. It ends as soon as its turn comes." : `${there} of these were saved at the lowest energy. They end as soon as their turn comes.`; }
   dropBut(new Set(chosen.map((p) => side + p.id)));
   chosen.forEach((p, at) => { let b = G.boxes.get(side + p.id); if (!b) { b = makeBox(p, side); G.boxes.set(side + p.id, b); } if (grid.children[at] !== b.el) grid.insertBefore(b.el, grid.children[at] || null); tellBox(b, p); });
   room.querySelector("[data-more]").hidden = chosen.length >= count;
@@ -73,7 +73,7 @@ function tellForecast(kinds) {
 }
 function otherSeeds(side) { G.page[side]++; for (const [k, b] of G.boxes) if (b.side === side) { b.player.drop(); b.el.remove(); G.boxes.delete(k); } drawCell(); }
 
-/* a run ends once it has rested at the lowest energy for a good part of its sweeps, so for a while it can stand there and still be on its way */
+/* a run of an earlier build can have been saved at the lowest energy, where it used to rest for a while */
 const atLowest = (g) => g?.above != null && g.above <= 1e-9;
 
 function makeBox(p, side) {
@@ -89,7 +89,7 @@ function makeBox(p, side) {
 function tellBox(b, p) {
   const name = nameOf(p); b.el.style.setProperty("--hue", kindHue(name)); b.el.querySelector("header b").textContent = label(name);
   b.el.querySelector("header span").textContent = `seed ${p.seed}${b.side === "final" || !p.going ? "" : p.first ? ", first" : atLowest(p) ? ", at the lowest" : p.running ? ", running" : ""}`;
-  if (p.going) { const f = b.el.querySelector("[data-first]"); f.textContent = p.first ? "Watch live" : "Run first"; f.dataset.on = p.first ? 1 : ""; b.el.title = `${percent(p.share, 1)} of its nodes are right so far; ${num(p.above, 4)} a node above the lowest energy${atLowest(p) ? ". It ends once it has rested there" : ""}`; }
+  if (p.going) { const f = b.el.querySelector("[data-first]"); f.textContent = p.first ? "Watch live" : "Run first"; f.dataset.on = p.first ? 1 : ""; b.el.title = `${percent(p.share, 1)} of its nodes are right so far; ${num(p.above, 4)} a node above the lowest energy${atLowest(p) ? ". It ends as soon as its turn comes" : ""}`; }
   else if (b.side === "going") b.el.querySelector("[data-first]")?.remove();
   if (b.sweeps !== p.sweeps) { b.sweeps = p.sweeps; loadFilm(b); }
 }
@@ -160,7 +160,7 @@ function tellOpen(mine, l) {
   const { run, law } = mine, r = run.result, g = l?.goes || run.goes, status = l?.status || run.status, first = l ? l.first : run.first > 0;
   $("graphsaid").textContent = `${law.name}, N = ${big(run.n)}, seed ${run.seed}: ${r ? label(r.end) : g?.looks && g.looks !== OPEN ? `now ${label(g.looks)}` : OPEN}`;
   const place = status === "running" ? `Running now${first ? ", ahead of all others" : ""}` : first ? "Making room for it: another run is being saved" : l?.ahead != null ? `Waiting behind ${big(l.ahead)} other runs${l.paused ? "; the queue is paused" : ""}` : "Waiting";
-  $("graphnow").textContent = `${r ? (r.reached ? "At the lowest energy" : "Stopped above the lowest energy") : place}${!r && atLowest(g) ? ". At the lowest energy right now; it ends once it has rested there" : ""}`;
+  $("graphnow").textContent = `${r ? (r.reached ? "At the lowest energy" : "Stopped above the lowest energy") : place}${!r && atLowest(g) ? ". At the lowest energy right now; it ends as soon as its turn comes" : ""}`;
   $("g-first").hidden = $("g-mode").hidden = !!r; $("g-first").textContent = first ? "Let it take turns again" : "Run this seed first"; $("g-first").dataset.on = first ? 1 : "";
   const facts = r ? [["Energy a node", num(r.energy_a_node, 4)], ["Lowest possible", num(r.floor_a_node, 2)], ["Stopped", STOPPED[r.reason] || r.reason], ["Sweeps", big(r.sweeps)], ["Changes made", big(r.changes)], ["Mean degree", num(r.mean_degree, 3)], ["Pieces", r.pieces], ["Curvature", num(r.curvature, 3)],
     ...["d_s", "d_V", "d_B", "d_w"].map((p) => [p, r.probes[p].valid ? num(r.probes[p].value) : refusal(r.probes[p].refusal)]), ...(r.cubes ? [["Cubes", `${r.cubes.cubes} of ${run.n}`]] : []), ["Engine time", span(r.cpu_run)], ["Probe time", span(r.cpu_probes)], ...Object.entries(r.by_engine).filter(([, v]) => v.changes).map(([k, v]) => [k.replace(/-\d+$/, ""), `${big(v.changes)} changes, ${span(v.changing_seconds)}`])]

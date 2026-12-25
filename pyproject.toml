@@ -1,5 +1,5 @@
 [project]
-name = "gsd-dial-lab"
+name = "gsdv2"
 version = "5"
 description = "Start, watch and compare runs of the four dial laws on the engines and probes of Graph Scale Dynamics"
 requires-python = ">=3.12"

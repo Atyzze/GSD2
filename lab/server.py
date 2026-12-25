@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import BUILD, DATA, GSD, ROOT, bench, laws, leaning, worker
+from . import BUILD, DATA, GSD, NAME, ROOT, bench, laws, leaning, worker
 from . import runner as run_path
 from .study import Study
 from .store import Store, unpacked
@@ -599,7 +599,7 @@ class Answers(BaseHTTPRequestHandler):
             if url.path == "/api/failed":
                 return self._json({"runs": lab.store.ask("SELECT id, law, n, seed, engine, error FROM runs WHERE status='failed' ORDER BY id DESC LIMIT 50")})
             if url.path == "/api/export.csv":
-                return self._say(200, lab.table().encode("utf-8"), "text/csv; charset=utf-8", Content_Disposition='attachment; filename="gsd-dial-lab-runs.csv"')
+                return self._say(200, lab.table().encode("utf-8"), "text/csv; charset=utf-8", Content_Disposition='attachment; filename="' + NAME + '_runs.csv"')
         except (KeyError, ValueError) as wrong:
             return self._json({"error": str(wrong)}, 400)
         name = "index.html" if url.path == "/" else url.path.lstrip("/")
@@ -633,7 +633,7 @@ def serve(port: int, host: str, allowed: list[str], workers: int | None, data: P
     lab = Lab(data, workers, go)
     Answers.lab, Answers.hosts = lab, {"localhost", "127.0.0.1", "::1", *[one.lower() for one in allowed]}
     server.daemon_threads = True
-    print(f"GSD dial lab build {BUILD} on GSD build {lab.identity['build']}\n  {lab.processor}, {lab.cores} cores, {lab.wanted} workers\n  open http://{'localhost' if host in ('127.0.0.1', '0.0.0.0') else host}:{port}\n  Ctrl+C stops it; runs under way are saved and go on at the next start", flush=True)
+    print(f"{NAME}, the GSD dial lab, on GSD build {lab.identity['build']}\n  {lab.processor}, {lab.cores} cores, {lab.wanted} workers\n  open http://{'localhost' if host in ('127.0.0.1', '0.0.0.0') else host}:{port}\n  Ctrl+C stops it; runs under way are saved and go on at the next start", flush=True)
     signal.signal(signal.SIGINT, signal.default_int_handler)  # a shell may have started this in the background, deaf to it
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:

@@ -1,10 +1,12 @@
-"""The Optimizations page: which setting of the degree-4 law makes its final state soonest, and how far each term can be moved before no torus or Klein bottle forms any more.
+"""The Optimizations page: which setting of the degree-4 law makes its final state soonest, how that moves with the size, and how far each term can be moved before no torus or Klein bottle forms any more.
 
 The study is one plan that asks for trials (lab/trial.py), waits for them, and goes on from what they show. Its steps are a generator: after a stop it is
 simply run again from the beginning, finds all its earlier trials in the store, and is where it was. Nothing hangs on time, so the same depth always asks for the same trials.
 
-A second plan, "by size", asks how the best temperature moves with N: first the temperature at which a sheet of each size melts (lab/melting.py), then how
-soon seeds end at so many times that beta, on sizes from 64 to 256.
+There are two plans. "By size" checks the coupling of beta to N (laws.coupled) at N = 64, 256 and 1,024: whether a little warmer or colder is sooner, and whether a
+cooling on the way beats that one temperature. Then it measures where a sheet of each size melts (lab/melting.py). "Terms" moves the other terms of the law, at N = 64 and 256.
+
+A trial ends on the move that reaches the lowest energy. What a finished sheet does afterwards is not looked at.
 
 How fast a setting is: all sweeps its seeds spent, divided by the sheets they made. That is the mean time to a sheet, and it stays fair where some
 seeds ran out of budget. Only ratios count: twice the square, overlap and anchor is half the temperature. So the overlap is the unit when terms are searched together.
@@ -30,11 +32,21 @@ SHEET, SHEETS = "sheet", 3  # a finished torus as the start, and how many of the
 LEFT_ALONE = {64: (1e6, 1e7), 256: (1e7, 1.5e8)}  # sweeps and work it is left to the law
 BUDGET = {64: (3e8, 5e7), 256: (2e10, 3e9)}  # the sweeps and the work (trial.Engine.work) a trial may use: some thirty times the sweeps that the law as it is needs, and at most some seconds at 64 nodes and some minutes at 256
 LIQUID, MELTED = "liquid", (64, 100, 144, 256, 1024, 4096)  # the disordered state as the start, and the sizes whose melting point is measured
-GROWN, TIMES = (64, 100, 144, 196, 256), (1.0, 1.05, 1.1, 1.2, 1.3, 1.45, 1.65)  # sizes grown in the plan by size, and the betas there, in melting betas
-LARGE = (1024, 4096)  # what the plan by size reckons ahead to
-BY_SIZE = {"quick": (2, 6), "normal": (4, 16), "deep": (8, 60)}  # melting points a size, and seeds a start
-BUDGET |= {100: (4e9, 4e8), 144: (1e10, 1e9), 196: (2e10, 2e9)}
-STAYS, ALWAYS = 0.9, 1.0  # a setting counts where its sheet stands nine tenths of the time after it formed
+SMALL, LARGE, AHEAD = (64, 256), (1024,), (4096,)  # sizes grown in the plan by size, and the one it reckons ahead to
+TIMES = {64: (0.88, 0.92, 0.96, 1.0, 1.04, 1.08, 1.15, 1.25), 256: (0.92, 0.96, 1.0, 1.04, 1.08, 1.15), 1024: (0.96, 1.0, 1.04, 1.08)}  # the betas there, in coupled betas
+COOLINGS = {  # hot and cold in coupled betas; how long, in times a sheet takes at the coupled beta
+    "once": {"kind": "cool", "hot": 0.9, "cold": 1.12, "over": 1.0, "shape": "log"},
+    "once, slowly": {"kind": "cool", "hot": 0.9, "cold": 1.12, "over": 3.0, "shape": "log"},
+    "again and again": {"kind": "again", "hot": 0.9, "cold": 1.12, "over": 0.3, "shape": "log"},
+    "again, ever longer": {"kind": "again", "hot": 0.95, "cold": 1.05, "over": 0.03, "shape": "log", "grow": 2.0},
+    "warmed instead": {"kind": "cool", "hot": 1.15, "cold": 0.96, "over": 0.5, "shape": "log"},
+}
+BY_SIZE = {  # melting points a size; then by size: seeds a start at each temperature and profile, and fresh seeds a start for the last comparison
+    "quick": {"melting": 2, "seeds": {64: 12, 256: 4, 1024: 2}, "fresh": {64: 40, 256: 8, 1024: 3}},
+    "normal": {"melting": 3, "seeds": {64: 40, 256: 10, 1024: 3}, "fresh": {64: 150, 256: 24, 1024: 6}},
+    "deep": {"melting": 6, "seeds": {64: 200, 256: 40, 1024: 8}, "fresh": {64: 600, 256: 100, 1024: 16}},
+}
+BUDGET[1024] = (2e12, 1.4e11)
 FRESH = 1_000_000  # seeds from here on are used only to confirm what others chose
 DEPTHS = {  # seeds a start: a first look, a second, a third, and to confirm
     "quick": {64: (6, 14, 40, 100), 256: (2, 4, 8, 12), "many": 24, "bisect": 2},
@@ -83,13 +95,8 @@ def mean_time(found: list[dict], of=spent) -> float:
     return sum(of(one) for one in found) / made if made else math.inf
 
 
-def stays(found: list[dict]) -> float:
-    held = [one["stood"] for one in found if one.get("hit")]
-    return sum(held) / len(held) if held else 0.0
-
-
 def good(found: list[dict]) -> bool:
-    return bool(found) and all(one.get("hit") for one in found) and stays(found) >= STAYS
+    return bool(found) and all(one.get("hit") for one in found)
 
 
 def drawn_again(found: list[dict], reps: int = 400, of=spent) -> list[float]:
@@ -115,8 +122,8 @@ def quantile(found: list[dict], share: float) -> float | None:
 
 
 def how_it_failed(found: list[dict], sheets: list[dict]) -> str | None:
-    """Why seeds end without a lasting sheet. "other": most of them lie lower than a sheet. Else a finished torus is left to the same setting: "hot" where it does not last, "cold" where it does, so that seeds only fail to get there."""
-    lost = [one for one in found if not one.get("hit") or one["stood"] < 0.5]
+    """Why seeds do not reach the sheet. "other": most of them lie lower. Else a finished torus is left to the same setting: "hot" where it falls apart, "cold" where it lasts, so that seeds only fail to get there."""
+    lost = [one for one in found if not one.get("hit")]
     if lost and 2 * sum(one["above"] < -1e-6 for one in lost) > len(lost):
         return "other"
     if not sheets:
@@ -189,8 +196,8 @@ def halving(book: Book, n: int, candidates: list[dict], seeds: tuple[int, ...], 
 
 
 def rank(found: list[dict]) -> tuple:
-    """For choosing: settings whose sheets do not last come after all others."""
-    return (0 if stays(found) >= STAYS else 1, mean_time(found))
+    """For choosing: the shortest mean time to a sheet."""
+    return (0, mean_time(found))
 
 
 def fixed_temperatures(book: Book, sizes, depth: dict, note: dict):
@@ -216,35 +223,6 @@ def fixed_temperatures(book: Book, sizes, depth: dict, note: dict):
         note.setdefault("quick", {})[str(n)] = min(sure or ordered[:1], key=lambda beta: mean_time(book.found(setting(beta=beta), n, fresh=False), cost))
 
 
-def profiles(best: float, time_there: float) -> list[dict]:
-    """Coolings to try, told in terms of the best fixed temperature and of the time a sheet takes there."""
-    out = []
-    for hot in (0.75, 0.88, 0.97):
-        for cold in (1.05, 1.2, 1.45):
-            for share in (0.1, 0.3, 1.0, 3.0):
-                for kind in ("cool", "again"):
-                    if kind == "again" or share >= 0.3:
-                        out.append(setting({"kind": kind, "hot": best * hot, "cold": best * cold, "over": share * time_there, "shape": "log"}))
-            out.append(setting({"kind": "again", "hot": best * hot, "cold": best * cold, "over": 0.03 * time_there, "shape": "log", "grow": 2.0}))
-    return out
-
-
-def cooling(book: Book, sizes, depth: dict, note: dict):
-    """The best cooling at each size. First the ends and the length, then around the winner also its shape."""
-    for n in sizes:
-        best = note["fixed"][str(n)]
-        there = mean_time(book.found(setting(beta=best), n, fresh=False))
-        left = yield from halving(book, n, profiles(best, there), depth[n][:3], keep=2)
-        around = []
-        for one in left[:1]:
-            plan = one["plan"]
-            for change in ({"shape": "temperature"}, {"shape": "beta"}, {"over": plan["over"] * 1.8}, {"over": plan["over"] / 1.8}, {"hot": plan["hot"] * 0.94}, {"hot": plan["hot"] * 1.06}, {"cold": plan["cold"] * 0.94}, {"cold": plan["cold"] * 1.06}):
-                if {**plan, **change}["hot"] < {**plan, **change}["cold"]:
-                    around.append(setting({**plan, **change}))
-        left = yield from halving(book, n, [*left, *around], depth[n][1:3], keep=1)
-        note.setdefault("cooling", {})[str(n)] = left[0]
-
-
 def duel(book: Book, sizes, depth: dict, note: dict, name: str, contenders):
     """The chosen ones again on fresh seeds, which had no say in choosing them."""
     note.setdefault("duels", {})[name] = {str(n): [[word, given] for word, given in contenders(n)] for n in sizes}
@@ -267,15 +245,11 @@ def terms(book: Book, sizes, depth: dict, note: dict):
 def together(book: Book, sizes, depth: dict, note: dict):
     """All terms at once: many settings drawn around the best temperature at the small size, halved to a few; those few, with their temperature moved, at the large one."""
     best, rnd, drawn = note["fixed"]["64"], random.Random(4), []
-    cool = note["cooling"]["64"]["plan"]
     while len(drawn) < depth["many"]:
         square, anchor, swap = rnd.uniform(4.7, 7.4), math.exp(rnd.uniform(math.log(1.5), math.log(14))), rnd.uniform(0.0, 0.85)
         warmer = math.exp(rnd.uniform(math.log(0.8), math.log(1.3)))
-        if rnd.random() < 0.35:
-            drawn.append(setting({**cool, "hot": cool["hot"] * warmer, "cold": cool["cold"] * warmer}, square=square, anchor=anchor, swap=swap))
-        else:
-            drawn.append(setting(beta=best * warmer, square=square, anchor=anchor, swap=swap))
-    left = yield from halving(book, 64, [setting(beta=best), note["cooling"]["64"], *drawn], depth[64][:3], keep=4)
+        drawn.append(setting(beta=best * warmer, square=square, anchor=anchor, swap=swap))
+    left = yield from halving(book, 64, [setting(beta=best), *drawn], depth[64][:3], keep=4)
     for _round in range(2):  # small steps around the best
         one, steps = left[0], []
         for term in ("square", "anchor", "swap"):
@@ -283,55 +257,24 @@ def together(book: Book, sizes, depth: dict, note: dict):
                 value = min(0.95, max(0.02, one[term]) * by) if term == "swap" else one[term] * by
                 steps.append({**one, term: neat(value)})
         for by in (0.95, 1.05):
-            steps.append({**one, "plan": {**one["plan"], "hot": neat(one["plan"]["hot"] * by), "cold": neat(one["plan"]["cold"] * by)}} if one.get("plan") else {**one, "beta": neat(one["beta"] * by)})
+            steps.append({**one, "beta": neat(one["beta"] * by)})
         left = yield from halving(book, 64, [*left, *steps], depth[64][1:3], keep=4)
     note.setdefault("best", {})["64"] = left[0]
     if 256 not in sizes:
         return
-    up, longer = note["fixed"]["256"] / best, mean_time(book.found(setting(beta=note["fixed"]["256"]), 256, fresh=False)) / mean_time(book.found(setting(beta=best), 64, fresh=False))
-    moved = [setting(beta=note["fixed"]["256"]), note["cooling"]["256"]]
+    up = note["fixed"]["256"] / best
+    moved = [setting(beta=note["fixed"]["256"])]
     for one in left[:3]:
         for by in (0.95, 1.05):
             terms_of = {term: one[term] for term in ("square", "overlap", "anchor", "swap")}
             terms_of["anchor"] = max(1.0, round(one["anchor"]))
-            if one.get("plan"):
-                plan = one["plan"]
-                moved.append(setting({**plan, "hot": plan["hot"] * up * by, "cold": plan["cold"] * up * by, "over": plan["over"] * longer}, **terms_of))
-            else:
-                moved.append(setting(beta=one["beta"] * up * by, **terms_of))
+            moved.append(setting(beta=one["beta"] * up * by, **terms_of))
     left = yield from halving(book, 256, moved, depth[256][:3], keep=1)
     note["best"]["256"] = left[0]
 
 
-def one_for_both(book: Book, sizes, depth: dict, note: dict):
-    """One setting for both sizes: the smallest product of the two mean times. Fixed ones between the two best, and coolings that pass through both."""
-    if len(sizes) < 2:
-        return
-    low, high = sorted(note["fixed"][str(n)] for n in sizes)
-    both = [setting(beta=low * (high / low) ** share) for share in (0.0, 0.25, 0.5, 0.75, 1.0)] + [setting()]
-    for n in sizes:
-        one = note["best"][str(n)]
-        both.append(one)
-        both.append(note["cooling"][str(n)])
-    shortest = mean_time(book.found(setting(beta=note["fixed"]["64"]), 64, fresh=False))
-    for own in [{term: note["best"][str(n)][term] for term in ("square", "overlap", "anchor", "swap")} for n in sizes] + [{}]:
-        own = {**own, **({"anchor": max(1.0, round(own["anchor"]))} if own else {})}
-        for over in (0.3, 1.0):
-            both.append(setting({"kind": "again", "hot": low * 0.88, "cold": high * 1.08, "over": over * shortest, "shape": "log", "grow": 2.0}, **own))
-    both = [json.loads(name) for name in dict.fromkeys(key(one) for one in both)]
-
-    def worth(given: dict) -> tuple:
-        found = [book.found(given, n, fresh=False) for n in sizes]
-        return (max(rank(one)[0] for one in found), math.prod(rank(one)[1] for one in found))
-    for at in (0, 1, 2):
-        yield [ask for given in both for n in sizes for ask in asks(given, n, depth[n][at])]
-        both.sort(key=worth)
-        both = both[:max(3, math.ceil(len(both) / 3))]
-    note["both"] = both[0]
-
-
 def breaking_points(book: Book, sizes, depth: dict, note: dict):
-    """From the law as it is, one term at a time, up and down: how far it can be moved until some seed makes no lasting sheet within its budget. Steps of a quarter, then halved."""
+    """From the law as it is, one term at a time, up and down: how far it can be moved until some seed makes no sheet within its budget. Steps of a quarter, then halved."""
     ends = {"beta": (1.0, 16.0), "square": (1.0, 40.0), "overlap": (0.05, 20.0), "anchor": (0.05, 400.0)}
     lines = [{"n": n, "term": term, "way": way, "holds": LAW[term], "breaks": None, "value": None, "left": depth["bisect"] if n == 64 else 1, "step": 0} for n in sizes for term in (*ends, "swap") for way in (-1, 1)]
     swaps = {-1: (0.1, 0.05, 0.02, 0.0), 1: (0.3, 0.5, 0.7, 0.9, 0.97)}
@@ -398,13 +341,10 @@ def the_map(book: Book, sizes, depth: dict, note: dict):
 
 STAGES = (
     ("fixed", "Fixed temperatures", fixed_temperatures),
-    ("cooling", "Cooling profiles", cooling),
-    ("duel_temperature", "Best fixed against best cooling, on fresh seeds", lambda book, sizes, depth, note: duel(book, sizes, depth, note, "temperature", lambda n: [("law", setting()), ("quick", setting(beta=note["quick"][str(n)])), ("fixed", setting(beta=note["fixed"][str(n)])), ("cooling", note["cooling"][str(n)])])),
+    ("duel_temperature", "The best of them, on fresh seeds", lambda book, sizes, depth, note: duel(book, sizes, depth, note, "temperature", lambda n: [("law", setting()), ("quick", setting(beta=note["quick"][str(n)])), ("fixed", setting(beta=note["fixed"][str(n)]))])),
     ("terms", "Each term alone, up and down", terms),
     ("together", "All terms together", together),
     ("duel_best", "The best of all, on fresh seeds", lambda book, sizes, depth, note: duel(book, sizes, depth, note, "best", lambda n: [("best", note["best"][str(n)])])),
-    ("both", "One setting for both sizes", one_for_both),
-    ("duel_both", "That one, on fresh seeds", lambda book, sizes, depth, note: duel(book, sizes, depth, note, "both", lambda n: [("both", note["both"])]) if note.get("both") else iter(())),
     ("breaking", "Breaking points of the law as it is", breaking_points),
     ("map", "Map of temperature and terms", the_map),
 )
@@ -429,7 +369,7 @@ def melting_points(book, n: int) -> list[float]:
 
 
 def line_of(points: dict[int, float]) -> tuple[float, float] | None:
-    """beta = a + b ln(N/256) through the melting points, by least squares."""
+    """a + b ln(N/256) through the points, by least squares."""
     if len(points) < 2:
         return None
     x, y = [math.log(n / 256) for n in points], list(points.values())
@@ -438,33 +378,52 @@ def line_of(points: dict[int, float]) -> tuple[float, float] | None:
     return height - b * middle, b
 
 
-def melting_line(book) -> tuple[float, float] | None:
-    return line_of({n: sum(found) / len(found) for n in MELTED if (found := melting_points(book, n))})
-
-
-def cold_enough(line: tuple[float, float], n: int, times: float) -> dict:
-    return setting(beta=times * (line[0] + line[1] * math.log(n / 256)))
+def near_the_coupling(n: int, times: float) -> dict:
+    return setting(beta=times * laws.coupled(n))
 
 
 def sheets_melt(book, _sizes, depth: dict, note: dict):
-    yield [(setting(), n, LIQUID, seed) for n in MELTED for seed in range(depth["by_size"][0])]
-    note["line"] = melting_line(book)
+    yield [(setting(), n, LIQUID, seed) for n in MELTED for seed in range(depth["by_size"]["melting"])]
 
 
-def grown_by_size(book, _sizes, depth: dict, note: dict):
-    """Seeds at a few times the melting beta. Next to it only a few of them: those take long and mostly fail."""
-    if note.get("line"):
-        yield [ask for n in GROWN for times in TIMES for ask in asks(cold_enough(note["line"], n, times), n, max(1, depth["by_size"][1] // (4 if times < 1.08 else 1)))]
+def grown(sizes):
+    def go(book, _sizes, depth: dict, note: dict):
+        """Seeds at the coupled beta and a little warmer and colder."""
+        yield [ask for n in sizes for times in TIMES[n] for ask in asks(near_the_coupling(n, times), n, depth["by_size"]["seeds"][n])]
+    return go
 
 
-SIZE_STAGES = (("melting", "Where a sheet melts, by size", sheets_melt), ("grown", "How soon it forms, at so many times that \u03b2", grown_by_size))
-PLANS = {"terms": STAGES, "size": SIZE_STAGES}
+def cooled(n: int, name: str, there: float) -> dict:
+    """One of the coolings, told for this size."""
+    told = COOLINGS[name]
+    return setting({**told, "hot": told["hot"] * laws.coupled(n), "cold": told["cold"] * laws.coupled(n), "over": told["over"] * there})
+
+
+def cooling_against_one(sizes):
+    def go(book, _sizes, depth: dict, note: dict):
+        """The same few coolings at every size, told by its coupled beta and by the time a sheet takes there; then the best of them and the coupled beta itself on fresh seeds, which had no say in choosing."""
+        chosen = {}
+        for n in sizes:
+            there = mean_time(book.found(near_the_coupling(n, 1.0), n, fresh=False))
+            if there < math.inf:
+                chosen[n] = {name: cooled(n, name, neat(there)) for name in COOLINGS}
+        yield [ask for n, all_ in chosen.items() for given in all_.values() for ask in asks(given, n, depth["by_size"]["seeds"][n])]
+        for n, all_ in chosen.items():
+            name = min(all_, key=lambda one: rank(book.found(all_[one], n, fresh=False)))
+            note.setdefault("compared", {})[str(n)] = {"fixed": near_the_coupling(n, 1.0), "name": name, "cooling": all_[name], "all": all_}
+        yield [ask for n in chosen for word in ("fixed", "cooling") for ask in asks(note["compared"][str(n)][word], n, depth["by_size"]["fresh"][n], FRESH)]
+    return go
+
+
+SIZE_STAGES = (("grown", "Around the coupled \u03b2, N = 64 and 256", grown(SMALL)), ("cooled", "Cooling against it, N = 64 and 256", cooling_against_one(SMALL)),
+               ("grown_large", "Around the coupled \u03b2, N = 1,024", grown(LARGE)), ("cooled_large", "Cooling against it, N = 1,024", cooling_against_one(LARGE)),
+               ("melting", "Where a sheet melts, by size", sheets_melt))
+PLANS = {"size": SIZE_STAGES, "terms": STAGES}
 
 
 # ---- those who make the trials
 
-HOLD = {64: 1.0, 100: 0.5, 144: 0.2, 196: 0.2, 256: 0.2}
-AT_ONCE = {64: 6, 100: 2}  # trials handed to a worker together: one where nothing stands here
+AT_ONCE = {64: 6}  # trials handed to a worker together: one where nothing stands here
 
 
 def hand(number: int, asked, told, stop_file: str) -> None:
@@ -482,10 +441,10 @@ def hand(number: int, asked, told, stop_file: str) -> None:
             return
         if jobs is None:
             return
-        for given, n, start, seed in jobs:
+        for given, n, start, seed, state in jobs:
             try:
                 sweeps, work = LEFT_ALONE[n] if start == SHEET else BUDGET.get(n, (0, 0))
-                found = melting.liquid(n, seed, stop_file=stop_file) if start == LIQUID else trial.lasting(law_of(given), n, seed, sweeps=sweeps, work=work, stop_file=stop_file) if start == SHEET else trial.trial(law_of(given), n, start, seed, given.get("plan"), sweeps=sweeps, work=work, hold=HOLD[n], stop_file=stop_file, curve=seed >= FRESH)
+                found = melting.liquid(n, seed, stop_file=stop_file) if start == LIQUID else trial.lasting(law_of(given), n, seed, sweeps=sweeps, work=work, stop_file=stop_file) if start == SHEET else trial.trial(law_of(given), n, start, seed, given.get("plan"), sweeps=sweeps, work=work, stop_file=stop_file, curve=seed >= FRESH, state=state)
             except Exception as failed:  # noqa: BLE001
                 found = {"failed": f"{type(failed).__name__}: {failed}"[:300], "where": traceback.format_exc()[-1500:]}
             told.put(("made", number, (given, n, start, seed, found)))
@@ -497,13 +456,14 @@ class Study:
 
     def __init__(self, store, context, data, cores: int):
         self.store, self.context, self.cores = store, context, cores
+        store.do("CREATE TABLE IF NOT EXISTS halfway (setting TEXT NOT NULL, n INTEGER NOT NULL, start TEXT NOT NULL, seed INTEGER NOT NULL, state TEXT NOT NULL, PRIMARY KEY (setting, n, start, seed)) WITHOUT ROWID")  # trials that were stopped on their way
         store.do("CREATE TABLE IF NOT EXISTS trials (setting TEXT NOT NULL, n INTEGER NOT NULL, start TEXT NOT NULL, seed INTEGER NOT NULL, at REAL, result TEXT NOT NULL, PRIMARY KEY (setting, n, start, seed)) WITHOUT ROWID")
         self.stop_file = data / "tmp" / "study.stop"
         self.told = context.Queue()
         self.lock = threading.RLock()
         self.hands: dict[int, dict] = {}
         self.numbers, self.closing = 0, False
-        self.asked = {"depth": "normal", "cores": cores, "on": False, "sizes": list(SIZES), "what": "terms", **(store.get("study") or {})}
+        self.asked = {"depth": "normal", "cores": cores, "on": False, "sizes": list(SIZES), "what": "size", **(store.get("study") or {})}
         self.asked["on"] = False  # after a start of the lab it waits for a press, as the runs do
         self.book, self.failed, self.lately = Book(), [], []
         for row in store.ask("SELECT setting, n, start, seed, result FROM trials"):
@@ -540,6 +500,7 @@ class Study:
             if self.asked["on"] or self.hands:
                 raise ValueError("pause the study first")
             self.store.do("DELETE FROM trials")
+            self.store.do("DELETE FROM halfway")
             self.book, self.failed = Book(), []
             self._again()
         return {"forgotten": True}
@@ -572,7 +533,8 @@ class Study:
             except StopIteration:
                 self.plan = None
                 return
-            self.waiting = sorted(self._lack(wanted), key=lambda ask: (-ask[1], ask[3] % FRESH))  # the long ones first
+            first = 1 if self.asked["what"] == "size" else -1  # by size: the small ones first, they show something within seconds; else the long ones, which then do not wait for each other at the end
+            self.waiting = sorted(self._lack(wanted), key=lambda ask: (first * ask[1], ask[3] % FRESH))
             self.size = len(self.waiting)
 
     def _look_after(self) -> None:
@@ -608,6 +570,8 @@ class Study:
                     if "failed" in result:
                         self.failed = [*self.failed[-20:], {"setting": given, "n": n, "start": start, "seed": seed, "error": result["failed"], "where": result["where"]}]
                         result = {"ended": "failed", "sweeps": BUDGET.get(n, (0, 0))[0], "changes": 0, "cpu": 0.0, "above": 0.0, "error": result["failed"]}
+                    if result.get("stopped") and result.get("state"):
+                        self.store.do("INSERT OR REPLACE INTO halfway (setting, n, start, seed, state) VALUES (?, ?, ?, ?, ?)", *name, json.dumps(result["state"]))
                     if not result.get("stopped"):
                         self.book.put(*name, result)
                         rows.append((*name, time.time(), json.dumps(result)))
@@ -665,7 +629,14 @@ class Study:
                 jobs = [ask for _at, ask in zip(range(3), spare)]
             if jobs:
                 one["free"], one["jobs"] = False, {(key(ask[0]), *ask[1:]): True for ask in jobs}
-                one["pipe"].send(jobs)
+                one["pipe"].send([(*ask, self._halfway(ask)) for ask in jobs])
+
+    def _halfway(self, ask: tuple) -> dict | None:
+        """What a trial had come to when it was stopped."""
+        kept = self.store.ask("SELECT state FROM halfway WHERE setting=? AND n=? AND start=? AND seed=?", key(ask[0]), *ask[1:])
+        if kept:
+            self.store.do("DELETE FROM halfway WHERE setting=? AND n=? AND start=? AND seed=?", key(ask[0]), *ask[1:])
+        return json.loads(kept[0]["state"]) if kept else None
 
     def close(self) -> None:
         self.closing = True
@@ -689,7 +660,7 @@ class Study:
         if not found:
             if fresh or not melts(self.book, given, n):
                 return None
-            return {"setting": given, "seeds": 0, "made": 0, "stays": 0.0, **dict.fromkeys(("time", "low", "high", "half", "most", "changes", "cpu", "cpu_low", "cpu_high")), "shapes": {}, "how": "hot", "starts": {}}
+            return {"setting": given, "seeds": 0, "made": 0, **dict.fromkeys(("time", "low", "high", "half", "most", "changes", "cpu", "cpu_low", "cpu_high")), "shapes": {}, "how": "hot", "starts": {}}
         hits = [one for one in found if one.get("hit")]
         (low, high), (cpu_low, cpu_high) = between(drawn_again(found, most)), between(drawn_again(found, most, cost))
         shapes: dict[str, int] = {}
@@ -698,7 +669,7 @@ class Study:
 
         def sound(value: float | None) -> float | None:
             return None if value is None or value == math.inf else float(f"{value:.4g}")
-        return {"setting": given, "seeds": len(found), "made": len(hits), "stays": round(stays(found), 4), "time": sound(mean_time(found)), "low": sound(low), "high": sound(high), "half": sound(quantile(found, 0.5)), "most": sound(quantile(found, 0.9)),
+        return {"setting": given, "seeds": len(found), "made": len(hits), "time": sound(mean_time(found)), "low": sound(low), "high": sound(high), "half": sound(quantile(found, 0.5)), "most": sound(quantile(found, 0.9)),
                 "changes": sound(mean_time(found, lambda one: one["hit"]["changes"] if one.get("hit") else one["changes"])), "cpu": sound(mean_time(found, cost)), "cpu_low": sound(cpu_low), "cpu_high": sound(cpu_high), "shapes": shapes, "how": None if good(found) else how_it_failed(found, self.book.found(given, n, start=SHEET)),
                 "starts": {start: sound(mean_time(self.book.found(given, n, start=start, fresh=fresh))) for start in STARTS if self.book.found(given, n, start=start, fresh=fresh)}}
 
@@ -728,15 +699,12 @@ class Study:
         return {"state": state, **self.kept[1]}
 
     def _reckoned(self, note: dict) -> dict:
-        out: dict = {"law": {}, "fixed": {}, "cooling": {}, "duels": {}, "terms": {}, "breaking": note.get("breaking") or [], "map": None, "note": {name: note.get(name) for name in ("fixed", "quick", "cooling", "best", "both")}}
+        out: dict = {"law": {}, "fixed": {}, "duels": {}, "terms": {}, "breaking": note.get("breaking") or [], "map": None, "note": {name: note.get(name) for name in ("fixed", "quick", "best")}}
         with self.lock:
             tried = {n: [json.loads(name) for name in {name for name, size, _start in self.book.held if size == n}] for n in SIZES}
         for n in SIZES:
             plain = [one for one in tried[n] if not one.get("plan") and all(one[term] == LAW[term] for term in TERMS if term != "beta")]
             out["fixed"][str(n)] = sorted(filter(None, (self.point(one, n) for one in plain)), key=lambda one: one["setting"]["beta"])
-            cooled = [one for one in tried[n] if one.get("plan") and all(one[term] == LAW[term] for term in TERMS if term != "beta")]
-            found = sorted(filter(None, (self.point(one, n, most=120) for one in cooled)), key=lambda one: (one["stays"] < STAYS, one["time"] or math.inf))
-            out["cooling"][str(n)] = {"tried": len(found), "best": found[:40]}
             out["law"][str(n)] = self.point(setting(), n)
             if note.get("fixed", {}).get(str(n)):
                 beta, lines = note["fixed"][str(n)], {}
@@ -754,8 +722,6 @@ class Study:
                     if point:
                         rows.append({"word": word, **point, "sooner": self.against(given, setting(), int(n)), "quicker": self.against(given, setting(), int(n), cost)})
                 out["duels"][name][n] = rows
-        first = (note.get("duels") or {}).get("temperature") or {}
-        out["gain"] = {n: self.against(next(given for word, given in both if word == "cooling"), next(given for word, given in both if word == "fixed"), int(n)) for n, both in first.items()}
         cells = {}
         for term, values in MAP.items():
             rows = []
@@ -763,7 +729,7 @@ class Study:
                 row = []
                 for beta in MAP_BETA:
                     found = self.book.found(setting(beta=beta, **{term: value}), 64)
-                    held = [one for one in found if one.get("hit") and one["stood"] >= 0.5]
+                    held = [one for one in found if one.get("hit")]
                     row.append(({"seeds": 0, "share": 0.0, "time": None, "how": "hot"} if melts(self.book, setting(beta=beta, **{term: value}), 64) else None) if not found else {"seeds": len(found), "share": round(len(held) / len(found), 3), "time": None if mean_time(found) == math.inf else float(f"{mean_time(found):.3g}"), "how": None if len(held) == len(found) else how_it_failed(found, self.book.found(setting(beta=beta, **{term: value}), 64, start=SHEET))})
                 rows.append(row)
             cells[term] = {"values": values, "rows": rows}
@@ -771,24 +737,25 @@ class Study:
         return out
 
     def _by_size(self, note: dict) -> dict:
-        """Melting points and the line through them; times to a sheet against beta over the melting beta; and what follows for the large sizes."""
+        """Times to a sheet around the coupled beta; the few coolings against it; melting points; and what follows for a larger size."""
         melted = {n: found for n in MELTED if (found := sorted(melting_points(self.book, n)))}
-        line = note.get("line") or melting_line(self.book)
-        out: dict = {"law": LAW["beta"], "melting": [{"n": n, "beta": round(sum(found) / len(found), 3), "low": found[0], "high": found[-1], "seeds": len(found)} for n, found in melted.items()], "line": line, "grown": [], "ahead": []}
-        if not line:
-            return out
-        rows = {(n, times): point for n in GROWN for times in TIMES if (point := self.point(cold_enough(line, n, times), n))}
-        out["grown"] = [{"n": n, "times": times, **point} for (n, times), point in rows.items()]
-        sound = {times: [rows[n, times] for n in GROWN] for times in TIMES if all((n, times) in rows and rows[n, times]["time"] and rows[n, times]["made"] == rows[n, times]["seeds"] for n in GROWN)}
-        if sound:  # the best number of melting betas for all sizes together, by processor time; and how the times grow with N there
-            best = min(sound, key=lambda times: math.prod(point["cpu"] for point in sound[times]))
-            out["best"], cost_line, time_line = best, *(line_of({n: math.log(max(1e-9, point[of])) for n, point in zip(GROWN, sound[best], strict=True)}) for of in ("cpu", "time"))
-            out["grows"] = {"cpu": round(cost_line[1], 2), "time": round(time_line[1], 2)}
-            out["ahead"] = [{"n": n, "melts": round(line[0] + line[1] * math.log(n / 256), 2), "beta": round(best * (line[0] + line[1] * math.log(n / 256)), 2), "time": float(f"{math.exp(time_line[0] + time_line[1] * math.log(n / 256)):.2g}"), "cpu": float(f"{math.exp(cost_line[0] + cost_line[1] * math.log(n / 256)):.2g}"), "grown": n in GROWN} for n in sorted({*GROWN, *LARGE})]
+        out: dict = {"law": LAW["beta"], "coupled": {"a": laws.COUPLED[0], "b": laws.COUPLED[1], "at": {str(n): laws.coupled(n) for n in laws.RUNGS}}, "grown": [], "ahead": [], "compared": [],
+                     "melting": [{"n": n, "beta": round(sum(found) / len(found), 3), "low": found[0], "high": found[-1], "seeds": len(found)} for n, found in melted.items()], "melts": {str(n): round(beta, 2) for n, beta in laws.MELTS.items()}}
+        out["grown"] = [{"n": n, "times": times, **point} for n in (*SMALL, *LARGE) for times in TIMES[n] if (point := self.point(near_the_coupling(n, times), n))]
+        there = {row["n"]: row for row in out["grown"] if row["times"] == 1.0 and row["time"]}
+        if len(there) > 1:
+            dear, long_ = (line_of({n: math.log(max(1e-9, row[of])) for n, row in there.items()}) for of in ("cpu", "time"))
+            out["grows"] = {"cpu": round(dear[1], 2), "time": round(long_[1], 2)}
+            out["ahead"] = [{"n": n, "beta": laws.coupled(n), **{of: float(f"{math.exp(a + b * math.log(n / 256)):.2g}") for of, (a, b) in (("cpu", dear), ("time", long_))}} for n in (*LARGE, *AHEAD) if n not in there]
+        for n, told in sorted((note.get("compared") or {}).items(), key=lambda row: int(row[0])):
+            size = int(n)
+            tried = [{"name": name, **point} for name, given in told["all"].items() if (point := self.point(given, size, fresh=False))]
+            pair = {word: self.point(told[word], size, fresh=True) for word in ("fixed", "cooling")}
+            out["compared"].append({"n": size, "name": told["name"], "tried": tried, **pair, "sooner": self.against(told["cooling"], told["fixed"], size), "quicker": self.against(told["cooling"], told["fixed"], size, cost)})
         return out
 
     def ways_down(self, n: int) -> list[dict]:
-        """The energy of the fresh seeds of the law, the best fixed temperature and the best cooling, as they came down: the middle seed at each moment."""
+        """The energy of the fresh seeds of the law and of the best fixed temperature, as they came down: the middle seed at each moment."""
         out = []
         for word, given in ((self.note.get("duels") or {}).get("temperature") or {}).get(str(n), []):
             if word == "quick":

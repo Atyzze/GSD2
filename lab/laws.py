@@ -13,7 +13,7 @@ BUILT_IN = [
     {"id": "d4", "k": 4, "anchor": 5.0, "square": 6.0, "overlap": 1.0, "beta": 4.0, "swap": 0.15, "name": "Degree 4", "control": True,
      "aims": "tori and Klein bottles", "about": "The control, exactly as GSD has it."},
     {"id": "d4n", "k": 4, "anchor": 5.0, "square": 6.0, "overlap": 1.0, "beta": 4.0, "swap": 0.15, "by_size": True, "name": "Degree 4, colder with size",
-     "aims": "the same, at every size", "about": "The control's energy, at a temperature that follows N: a larger sheet melts sooner."},
+     "aims": "the same, at every size", "about": "The control's energy at \u03b2 = 0.9 + 0.55 ln N: a larger sheet melts sooner, so it is grown colder."},
     {"id": "d5", "k": 5, "anchor": 5.0, "square": 6.0, "overlap": 1.0, "beta": 4.0, "swap": 0.15, "name": "Degree 5",
      "aims": "negatively curved surfaces", "about": "Five links a node: a sheet closes only with Euler number \u2212N/4."},
     {"id": "d6", "k": 6, "anchor": 10.0, "square": 14.0, "overlap": 1.0, "beta": 4.0, "swap": 0.15, "name": "Degree 6",
@@ -21,17 +21,26 @@ BUILT_IN = [
 ]
 
 
-MELTS, MELTS_BY, COLDER = 3.535, 0.516, 1.15  # beta at which a sheet of 256 nodes melts; how much more for each e-fold of nodes; and how many times that a run is given
+COUPLED = (0.9, 0.55)  # beta(N) = 0.9 + 0.55 ln N: down the middle of the flat valley in which every seed closes soonest (beta 3.0 to 3.6 at N = 64, 3.8 to 4.1 at N = 256), 7 to 16% colder than melting from 64 to 4,096 nodes
+MELTS = {64: 2.74, 100: 3.00, 144: 3.34, 256: 3.53, 1024: 4.40, 4096: 4.86}  # the beta at which a sheet of so many nodes melts under the degree-4 law, by lab/melting.py's method
+
+
+def coupled(n: int) -> float:
+    """The beta for n nodes."""
+    return round(COUPLED[0] + COUPLED[1] * math.log(n), 2)
 
 
 def melting(n: int) -> float:
-    """The beta at which a sheet of n nodes melts under the degree-4 law, by a line through measurements with lab/melting.py's method at six sizes from 64 to 4,096: each lies within 0.15 of it."""
-    return MELTS + MELTS_BY * math.log(n / 256)
+    """The beta at which a sheet of n nodes melts: between the sizes measured on a straight line in ln n, beyond them along the last one."""
+    sizes = sorted(MELTS)
+    low = max((m for m in sizes[:-1] if m <= n), default=sizes[0])
+    high = sizes[sizes.index(low) + 1]
+    return MELTS[low] + (MELTS[high] - MELTS[low]) * math.log(n / low) / math.log(high / low)
 
 
 def at_size(law: dict, n: int) -> dict:
     """The law as a run of this size is given it."""
-    return {**law, "beta": round(COLDER * melting(n), 2)} if law.get("by_size") else law
+    return {**law, "beta": coupled(n)} if law.get("by_size") else law
 
 
 def spec(law: dict) -> dict:

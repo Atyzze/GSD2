@@ -8,3 +8,4 @@ DATA = ROOT / "data"
 if str(GSD) not in sys.path:
     sys.path.insert(0, str(GSD))
 BUILD = int((ROOT / "BUILD_NUMBER").read_text().strip())
+NAME = f"GSDv2b{BUILD}"  # on the page, in the terminal and in the name of every file it hands out
