@@ -1,8 +1,8 @@
 "use strict";
-/* The film of one run, played on one canvas: from the empty graph to where the run is now, a rest of four seconds, and again. The graph is drawn in space by springs along its links and a push between all nodes.
+/* The film of one run, played on one canvas: from the empty graph to where the run is now. There the links stand still and the drawing goes on until the shape has relaxed, then a rest of four seconds, and again. The graph is drawn in space by springs along its links and a push between all nodes.
    The last graph is laid out beforehand, and the more of its links are there, the more every node is drawn to its place in it, so the shape opens instead of ending in a tangle. Where a node sits is only drawing; which links there are is the run. */
 
-const REST_SECONDS = 4;
+const REST_SECONDS = 4, RELAX_MOST = 25, PULL = 6.3; /* seconds; seconds; a second, how fast nodes go to their place in the last graph once all of it is there */
 const CALM = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const Film = {
@@ -35,7 +35,7 @@ function piecesOf(n, links) {
 /* one laid-out graph: positions that go to rest a few steps at a time */
 class Layout {
   constructor(n, links) {
-    this.n = n; this.links = links; this.rest = 1.7 / Math.sqrt(n); this.p = new Float32Array(3 * n); this.f = new Float32Array(3 * n); this.heat = 1; this.left = n <= 300 ? 340 : n <= 1100 ? 200 : 110;
+    this.n = n; this.links = links; this.rest = 1.7 / Math.sqrt(n); this.p = new Float32Array(3 * n); this.f = new Float32Array(3 * n); this.heat = 1; this.left = n <= 300 ? 340 : n <= 1100 ? 560 : 110;
     this.ends = new Uint16Array(2 * links.size); let i = 0; for (const l of links) { this.ends[i++] = Math.floor(l / WIDE); this.ends[i++] = l % WIDE; }
     const near = Array.from({ length: n }, () => []); for (let j = 0; j < i; j += 2) { near[this.ends[j]].push(this.ends[j + 1]); near[this.ends[j + 1]].push(this.ends[j]); }
     const pieces = piecesOf(n, links), radius = pieces.map((p) => Math.max(0.35, Math.sqrt(p.length))), wide = 1.15 * Math.sqrt(radius.reduce((a, r) => a + 4 * r * r, 0)); let x = 0, y = 0, high = 0, seed = 7;
@@ -56,16 +56,16 @@ class Layout {
     });
     this.apart = pieces.length > 1 ? 0.03 : 0; centre(this.p, n); let most = 1e-9; for (const v of this.p) most = Math.max(most, Math.abs(v)); for (let k = 0; k < 3 * n; k++) this.p[k] /= most;
   }
-  step(times) { while (times-- > 0 && this.left > 0) { this.left--; push(this.p, this.f, this.n, this.ends, this.ends.length, this.rest, this.apart, this.rest * 0.6 * this.heat); this.heat *= this.n <= 300 ? 0.988 : 0.98; } }
+  step(times) { while (times-- > 0 && this.left > 0) { this.left--; push(this.p, this.f, this.n, this.ends, this.ends.length, this.rest, this.apart, this.rest * 0.6 * this.heat, this.n <= 1100); this.heat *= this.n <= 300 ? 0.988 : this.n <= 1100 ? 0.992 : 0.98; } centre(this.p, this.n); }
   size() { let far = 0; for (let i = 0; i < this.n; i++) far = Math.max(far, Math.hypot(this.p[3 * i], this.p[3 * i + 1], this.p[3 * i + 2])); return far; }
 }
 function centre(p, n) { const m = [0, 0, 0]; for (let i = 0; i < 3 * n; i++) m[i % 3] += p[i] / n; for (let i = 0; i < 3 * n; i++) p[i] -= m[i % 3]; }
 function straighten(own, m) { for (let c = 0; c < 3; c++) { let mean = 0; for (let k = 0; k < m; k++) mean += own[3 * k + c] / m; for (let k = 0; k < m; k++) own[3 * k + c] -= mean; for (let b = 0; b < c; b++) { let dot = 0; for (let k = 0; k < m; k++) dot += own[3 * k + c] * own[3 * k + b]; for (let k = 0; k < m; k++) own[3 * k + c] -= dot * own[3 * k + b]; } let long = 0; for (let k = 0; k < m; k++) long += own[3 * k + c] ** 2; long = Math.sqrt(long) + 1e-12; for (let k = 0; k < m; k++) own[3 * k + c] /= long; } }
 
 const ALL_PAIRS = 420;
-/* one step: every pair pushes (above ALL_PAIRS nodes a sample of them), every link pulls to its length, nobody moves further than `most` */
-function push(p, f, n, ends, count, rest, apart, most) {
-  f.fill(0); const few = n <= ALL_PAIRS ? 0 : 56, k = rest * rest * rest * (few ? n / few : 1) * 0.35, soft = rest * rest * 0.02;
+/* one step: every pair pushes (above ALL_PAIRS nodes a sample of them, unless `all` are asked for), every link pulls to its length, nobody moves further than `most` */
+function push(p, f, n, ends, count, rest, apart, most, all = n <= ALL_PAIRS) {
+  f.fill(0); const few = all ? 0 : 56, k = rest * rest * rest * (few ? n / few : 1) * 0.35, soft = rest * rest * 0.02;
   if (!few) {
     for (let i = 0, a = 0; i < n; i++, a += 3) { const px = p[a], py = p[a + 1], pz = p[a + 2]; let fx = 0, fy = 0, fz = 0; for (let j = i + 1, b = a + 3; j < n; j++, b += 3) { const x = px - p[b], y = py - p[b + 1], z = pz - p[b + 2], d = x * x + y * y + z * z + soft, w = k / (d * Math.sqrt(d)); fx += x * w; fy += y * w; fz += z * w; f[b] -= x * w; f[b + 1] -= y * w; f[b + 2] -= z * w; } f[a] += fx; f[a + 1] += fy; f[a + 2] += fz; }
   } else {
@@ -97,7 +97,7 @@ const sight = new IntersectionObserver((seen) => { for (const s of seen) if (s.t
 class Player {
   /* colours: {ink, rest, bad, of(name)} as [r, g, b]; onpress: a press that was no drag; ontick: after every drawn frame */
   constructor(canvas, colours, { zoom = false, onpress = null, ontick = null, faces = true } = {}) {
-    Object.assign(this, { canvas, colours, onpress, ontick, faces, film: null, at: -1, playing: true, speed: 1, spin: !CALM, a: Math.random() * 6.28, b: 0.42, zoomed: 1, held: null, visible: true, links: new Map(), live: false, scale: 0, colour: null, last: 0, resting: 0 });
+    Object.assign(this, { canvas, colours, onpress, ontick, faces, film: null, at: -1, playing: true, speed: 1, spin: !CALM, a: Math.random() * 6.28, b: 0.42, zoomed: 1, held: null, visible: true, links: new Map(), live: false, scale: 0, colour: null, last: 0, resting: 0, relaxing: 0, relaxed: false, pull: 0 });
     canvas.player = this; players.add(this); sight.observe(canvas);
     canvas.addEventListener("pointerdown", (e) => { this.held = { x: e.clientX, y: e.clientY, far: 0 }; canvas.setPointerCapture(e.pointerId); });
     canvas.addEventListener("pointermove", (e) => { if (!this.held) return; const dx = e.clientX - this.held.x, dy = e.clientY - this.held.y; this.held.far += Math.abs(dx) + Math.abs(dy); if (this.held.far < 4) return; this.a += dx * 0.01; this.b = Math.max(-1.55, Math.min(1.55, this.b + dy * 0.01)); this.held.x = e.clientX; this.held.y = e.clientY; });
@@ -134,16 +134,18 @@ class Player {
     for (const l of this.links.keys()) if (!held.has(l)) this.links.delete(l); for (const l of held) if (!this.links.has(l)) this.links.set(l, born);
     this.changed = true; this.moment = { s: sweeps, name, share };
   }
-  goLive(on) { if (on === this.live) return; this.live = on; if (on) { this.jump(this.length - 1); this.goal.step(400); this.moment = null; } else { this.time = 0; this.resting = 0; this.jump(-1); this.scatter(); this.scale = 0; } }
+  /* a run watched live has ended: its last graph, from where the nodes are now */
+  land() { this.live = false; this.moment = null; this.jump(this.length - 1, true); this.time = this.lasts; this.resting = this.relaxing = this.pull = 0; this.relaxed = false; }
+  goLive(on) { if (on === this.live) return; this.live = on; if (on) { this.jump(this.length - 1); this.moment = null; } else { this.time = 0; this.resting = 0; this.jump(-1); this.scatter(); this.scale = 0; } }
 
   frame(now) {
     const dt = Math.min(0.1, (now - (this.last || now)) / 1000); this.last = now; if (!this.film || !this.length) { this.clear(); return; }
     if (!this.live && this.playing && this.length > 2) {
       if (this.at < this.length - 1) { this.time += dt * this.speed; const to = Math.min(this.length - 1, Math.floor(this.time / this.lasts * (this.length - 1))); if (to > this.at) this.jump(to); }
-      else if ((this.resting += dt) > REST_SECONDS) { this.resting = 0; this.time = 0; this.jump(-1); this.scatter(); this.scale = 0; }
+      else if ((this.relaxed || this.relaxing > RELAX_MOST) && (this.resting += dt) > REST_SECONDS) { this.resting = 0; this.time = 0; this.jump(-1); this.scatter(); this.scale = 0; }
     }
     if (this.changed) this.look();
-    this.move(); if (this.spin && !this.held) this.a += 0.28 * dt; this.draw(now); this.ontick?.(this);
+    this.move(dt); if (this.spin && !this.held) this.a += 0.28 * dt; this.draw(now); this.ontick?.(this);
   }
   /* what follows from the links: their ends, the squares, who has the right degree, how much of the last graph is there */
   look() {
@@ -151,14 +153,16 @@ class Player {
     const near = Array.from({ length: n }, () => []); let i = 0, there = 0;
     for (const l of this.links.keys()) { const a = Math.floor(l / WIDE), b = l % WIDE; this.ends[i++] = a; this.ends[i++] = b; near[a].push(b); near[b].push(a); if (this.whole.has(l)) there++; }
     this.count = i; this.there = this.whole.size ? there / Math.max(this.whole.size, m) : 0; this.off = near.map((x) => this.k != null && x.length !== this.k); this.squares = [];
-    if (this.faces && n <= 1100 * (soloPlayer === this ? 4 : 1)) for (let a = 0; a < n; a++) { const x = near[a]; if (x.length > 12) continue; for (let p = 0; p < x.length; p++) for (let q = p + 1; q < x.length; q++) { const b = x[p], d = x[q]; if (near[b].includes(d)) continue; for (const c of near[b]) if (c > a && near[c].includes(d) && !x.includes(c) && b < d) { this.squares.push(a, b, c, d); } } }
+    if (this.faces && n <= 1100 * (soloPlayer === this ? 4 : 1)) for (let a = 0; a < n; a++) { const x = near[a]; if (x.length > 12) continue; for (let p = 0; p < x.length; p++) for (let q = p + 1; q < x.length; q++) { const b = x[p], d = x[q]; if (b < a || d < a || near[b].includes(d)) continue; for (const c of near[b]) if (c > a && near[c].includes(d) && !x.includes(c)) this.squares.push(a, b, c, d); } } /* each once, from its lowest node */
     const f = this.live && this.moment ? this.moment : this.film.frames[Math.max(0, this.at)], want = mixed(this.colours.rest, f?.name ? this.colours.of(f.name) : this.colours.rest, f?.name ? 0.35 + 0.65 * Math.min(1, (f.share ?? 0) * 1.1) : 0); this.want = want; this.told = f;
   }
-  move() {
-    const n = this.n, rest = this.goal.rest; if (this.goal.left > 0) this.goal.step(n <= 120 ? 12 : n <= ALL_PAIRS ? 4 : 2);
+  move(dt) {
+    const n = this.n, rest = this.goal.rest; if (this.goal.left > 0 && !this.live) this.goal.step(n <= 120 ? 12 : n <= ALL_PAIRS ? 4 : 2);
     const times = n <= 120 ? 3 : n <= ALL_PAIRS ? 2 : 1, ended = !this.live && this.at === this.length - 1;
-    for (let t = 0; t < times; t++) push(this.p, this.f, n, this.ends, this.count || 0, rest, this.count ? 0.012 : 0.02, rest * (ended ? 0.12 : 0.3));
-    if (!this.live) { const g = ended ? 0.09 : 0.1 * this.there ** 3; if (g > 1e-4) { const p = this.p, q = this.goal.p; for (let i = 0; i < 3 * n; i++) p[i] += g * (q[i] - p[i]); } }
+    /* at the last graph the own push fades and the pull grows, from what they were: the shape opens in some seconds, without a jerk, and comes to a full rest */
+    if (ended) { this.relaxing += dt; this.pull = Math.max(0.6, this.pull) + (PULL - Math.max(0.6, this.pull)) * (1 - Math.exp(-dt / 1.6)); } else { this.relaxing = 0; this.relaxed = false; this.pull = this.live ? 0 : PULL * this.there ** 3; }
+    const own = ended ? 0.3 * Math.max(0, 1 - this.relaxing / 2.5) ** 2 : 0.3; if (own > 0) for (let t = 0; t < times; t++) push(this.p, this.f, n, this.ends, this.count || 0, rest, this.count ? 0.012 : 0.02, rest * own);
+    if (this.pull > 0.006) { const p = this.p, q = this.goal.p, g = 1 - Math.exp(-this.pull * dt); let far = 0; for (let i = 0; i < 3 * n; i++) { const d = q[i] - p[i]; far += d * d; p[i] += g * d; } if (ended && !this.goal.left && Math.sqrt(far / n) < 0.03 * rest) this.relaxed = true; }
     centre(this.p, n); if (this.want) this.colour = this.colour ? mixed(this.colour, this.want, 0.08) : this.want;
   }
   clear() { const c = this.canvas, r = Math.min(2, devicePixelRatio || 1), w = c.clientWidth, h = c.clientHeight; if (!w) return null; if (c.width !== Math.round(w * r) || c.height !== Math.round(h * r)) { c.width = Math.round(w * r); c.height = Math.round(h * r); } const x = c.getContext("2d"); x.setTransform(r, 0, 0, r, 0, 0); x.clearRect(0, 0, w, h); return [x, w, h]; }
@@ -173,7 +177,7 @@ class Player {
     if (q.length) { /* the squares, far ones first, lighter where they face the eye */
       const at = []; for (let i = 0; i < q.length; i += 4) at.push([Z[q[i]] + Z[q[i + 1]] + Z[q[i + 2]] + Z[q[i + 3]], i]); at.sort((a, b) => a[0] - b[0]);
       const shades = Array.from({ length: 10 }, (_, i) => css(mixed(this.colours.back, main, 0.18 + 0.075 * i), 1));
-      const alpha = n > 300 ? 0.34 : 0.3; x.globalAlpha = alpha;
+      x.globalAlpha = n > 300 ? 0.56 : 0.5;
       for (const [z, i] of at) { const a = q[i], b = q[i + 1], c = q[i + 2], d = q[i + 3], ux = X[c] - X[a], uy = Y[c] - Y[a], vx = X[d] - X[b], vy = Y[d] - Y[b], area = Math.abs(ux * vy - uy * vx) / 2, flat = Math.min(1, area / (s * s * this.goal.rest ** 2 * 1.1 + 1e-6)); x.fillStyle = shades[Math.min(9, Math.floor(flat * 6 + (z / 4 + 1) * 1.9))]; x.beginPath(); x.moveTo(X[a], Y[a]); x.lineTo(X[b], Y[b]); x.lineTo(X[c], Y[c]); x.lineTo(X[d], Y[d]); x.fill(); }
       x.globalAlpha = 1;
     }
