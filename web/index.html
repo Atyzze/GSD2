@@ -27,13 +27,12 @@
 <section id="view-compare" class="view">
   <div class="bench">
     <div class="dialside">
+      <div id="lawcard" class="lawcard"></div>
       <div class="dial" id="dial">
         <svg id="dialring" viewBox="0 0 400 400" role="radiogroup" aria-label="Target degree"></svg>
         <canvas id="shape" aria-label="A run of the chosen law, replayed in three dimensions"></canvas>
       </div>
       <p class="shapesaid" id="shapesaid"></p>
-      <div id="lawsaid" class="lawsaid"></div>
-      <div id="lawcard" class="lawcard"></div>
     </div>
     <div class="matrixside">
       <div class="matrixhead">
@@ -81,7 +80,7 @@
       <fieldset class="line"><legend>A run ends</legend>
         <select id="a-until" aria-label="A run ends"><option value="floor">on the move that reaches the lowest energy</option><option value="gsd">by GSD's own rule, also where its energy stays level</option></select>
       </fieldset>
-      <p class="hint">Runs take turns, so a slow one never blocks the rest: half a minute each, then a minute, then two, and so on, always going on from the same move. Among equals, what you asked for last goes first.</p>
+      <p class="hint">Runs take turns, so a slow one never blocks the rest: each gets a slot of one minute, and goes on from the same move in its next one. Among equals, what you asked for last goes first.</p>
       <details><summary>Set limits (there are none)</summary>
         <div id="a-limits" class="sizes"></div>
         <label class="secs">Seconds at most <input id="a-seconds" type="number" min="0" placeholder="none"></label>
@@ -93,6 +92,7 @@
     <div class="now">
       <div class="nowhead"><h2>Running now</h2>
         <label class="workers">Workers <input id="workers" type="number" min="1" max="256"></label></div>
+      <p class="hint slothint">The bar under a run fills up in its slot of one minute. When it is full, the run is saved and the next in line takes its place.</p>
       <div id="running"></div>
       <h2>Asked for</h2>
       <div id="batches"></div>
@@ -172,7 +172,7 @@
 </main>
 <div id="tip" role="tooltip" hidden></div>
 <dialog id="graphbox" aria-labelledby="graphsaid">
-  <div class="graphbar"><div><p id="graphsaid"></p><p id="graphnow" aria-live="polite"></p></div><div class="acts"><button type="button" class="go small" id="g-first" hidden>Run this seed first</button><button type="button" id="graphclose">Close</button></div></div>
+  <div class="graphbar"><div><p id="graphsaid"></p><p id="graphnow" aria-live="polite"></p><div id="g-wait" role="progressbar" aria-label="How far it is to its next slot" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div></div><div class="acts"><button type="button" class="go small" id="g-first" hidden>Run this seed first</button><button type="button" id="graphclose">Close</button></div></div>
   <div class="stage"><canvas id="graphcanvas" aria-label="The graph in three dimensions. Drag to turn it, scroll to come nearer."></canvas><div id="g-reads"></div></div>
   <svg id="timeline" aria-label="The film: press or drag to go to a moment"></svg>
   <div class="control"><div class="pick" id="g-mode" role="group" aria-label="What is shown" hidden><button type="button" data-mode="replay" aria-pressed="true">Replay</button><button type="button" data-mode="live" aria-pressed="false">Live</button></div>
