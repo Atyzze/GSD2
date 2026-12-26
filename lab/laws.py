@@ -10,7 +10,7 @@ from graph_scale_dynamics.domain.randomness import derive_seed
 from graph_scale_dynamics.dsl import dsl
 
 RUNGS = (64, 256, 1024, 4096)
-BUILT_IN = [  # only the one with at_first (_degree_4) is run by itself in a new folder, and ticked on the page; the others when they are asked for
+BUILT_IN = [  # a folder has only FIRST, degree 4 (_degree_4), until others are added; these three stand under "Start from" on the Custom tab
     {"id": "d3", "k": 3, "anchor": 5.0, "square": 6.0, "overlap": 1.0, "beta": 4.0, "swap": 0.15, "name": "Degree 3",
      "aims": "separate cubes", "about": "Three links a node: only a cube reaches the floor."},
     {"id": "d5", "k": 5, "anchor": 5.0, "square": 6.0, "overlap": 1.0, "beta": 4.0, "swap": 0.15, "name": "Degree 5",
@@ -236,6 +236,11 @@ def floor(law: dict, n: int | None = None) -> float | None:
 
 
 DEGREE_BEFORE = 3.637129  # links a node of every random start until build 15, which was GSD's one for its study
+def in_four(mark: str) -> str:
+    """GSD's hash of a law as its card writes it, 4~8~4."""
+    return f"{mark[:4]}~{mark[28:36]}~{mark[-4:]}"
+
+
 MOST_AT_THE_START = 30  # links a node: a run ends where a graph passes 32
 
 
@@ -254,3 +259,5 @@ def _degree_4() -> dict:
 
 
 BUILT_IN.insert(1, _degree_4())
+FIRST = BUILT_IN[1]  # the first row of the grid, always there
+EXAMPLES = [law for law in BUILT_IN if law is not FIRST]

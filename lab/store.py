@@ -93,10 +93,21 @@ class Store:
             fresh, paused = [row for row in runs if row[:8] not in known], sum(known.get(row[:8]) == "paused" for row in runs)
             if not fresh:
                 return {"batch": None, "asked": 0, "there_already": len(runs), "paused": paused}
+            next_run = 1 + max(int(self.get("last_run") or 0), self.ask("SELECT COALESCE(MAX(id), 0) AS last FROM runs")[0]["last"])  # the number of a run that was deleted is not given again
             batch = self.do("INSERT INTO batches (made, asked) VALUES (?, ?)", time.time(), json.dumps(asked))
-            self.db.executemany("INSERT INTO runs (batch, law, n, seed, start, engine, sweeps, seconds, until, place, degree, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued')", [(batch, *row) for row in fresh])
+            self.db.executemany("INSERT INTO runs (id, batch, law, n, seed, start, engine, sweeps, seconds, until, place, degree, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued')", [(next_run + place, batch, *row) for place, row in enumerate(fresh)])
             self.db.commit()
             return {"batch": batch, "asked": len(fresh), "there_already": len(runs) - len(fresh), "paused": paused}
+
+    def drop_runs(self, where: str, *values) -> list[int]:
+        """Runs go for good, and the requests of which none is left. Their numbers are told, for the files that go by them."""
+        with self.lock:
+            gone = [row["id"] for row in self.ask(f"SELECT id FROM runs WHERE {where}", *values)]
+            if gone:
+                self.put("last_run", max(int(self.get("last_run") or 0), self.ask("SELECT MAX(id) AS last FROM runs")[0]["last"]))
+                self.do(f"DELETE FROM runs WHERE {where}", *values)
+            self.do("DELETE FROM batches WHERE id NOT IN (SELECT batch FROM runs)")
+            return gone
 
     def keep_how_it_goes(self, run: int, goes: dict, edges) -> None:
         """Of a run that is set aside. One that stands at the lowest energy just then has little left to do, so it goes before the others that wait: a few times, since some flicker there for long."""

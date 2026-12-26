@@ -24,7 +24,7 @@ async function drawCell() {
         <div class="roomfoot"><button type="button" data-more="${side}">Other seeds</button><label>Rows <select data-rows>${[1, 2, 3, 5].map((r) => `<option ${r === G.rows ? "selected" : ""}>${r}</option>`).join("")}</select></label><span id="picked-${side}"></span></div></section>`).join("")}
       <div class="plots" id="plots"></div>`;
   }
-  $("c-title").textContent = `${law.name} at N = ${big(S.n)}`;
+  $("c-title").innerHTML = `<code>${hashOf(law)}</code> at N = ${big(S.n)}`;
   if (!c || !c.points.length) { $("c-said").textContent = c ? `${big(c.asked)} seeds wait for their first turn.` : "No runs here yet."; for (const [side] of ROOMS) $("room-" + side).hidden = true; $("plots").innerHTML = ""; return; }
   const blind = c.points.some((p) => p.above == null), [heading, about] = blind ? ["Ended", "The lowest energy of this law is not known. These ended by GSD\u2019s own rule, or at a limit."] : ROOMS[0].slice(1);
   document.querySelector("#room-final h3").firstChild.data = heading; document.querySelector("#room-final .roomhead p").textContent = about;
@@ -33,16 +33,18 @@ async function drawCell() {
   const key = [G.key, c.runs, c.points.reduce((a, p) => a + p.sweeps, 0), S.picked, box.clientWidth].join(); if (S.plotted === key) return; S.plotted = key;
   const curves = await ask(`/api/curves?law=${S.law}&n=${S.n}&engine=${S.engine}&start=${S.start}`); if (S.plotted !== key) return;
   const names = { d_s: "d_s, a walk\u2019s return", d_V: "d_V, growing balls", d_B: "d_B, covering boxes", d_w: "d_w, a walk\u2019s reach" }, kinds = new Map(c.points.map((p) => [p.id, kindOf(nameOf(p))]));
-  const rows = Object.entries(names).map(([p, name]) => { const q = c.probes[p]; return `<tr><td>${name}</td><td class="n">${q.read ? num(q.middle) : "\u2013"}</td><td>${q.read ? `${num(q.low)} to ${num(q.high)}` : ""}</td><td>${q.read} of ${q.of}${q.refused.length ? `; ${q.refused.map(([r, k]) => `${refusal(r)} ${k}`).join(", ")}` : ""}</td></tr>`; }).join("")
-    + (c.curvature ? `<tr><td>curvature, mean over links</td><td class="n">${num(c.curvature.middle, 3)}</td><td>${num(c.curvature.low, 3)} to ${num(c.curvature.high, 3)}</td><td>${c.runs} of ${c.runs}</td></tr>` : "")
-    + (c.cubes ? `<tr><td>cubes a node (1 in a 3D grid)</td><td class="n">${num(c.cubes.middle, 3)}</td><td>at most ${num(c.cubes.high, 3)}</td><td>the lab\u2019s own count</td></tr>` : "")
-    + (c.right_degree != null ? `<tr><td>nodes at degree ${law.k}</td><td class="n">${num(100 * c.right_degree, 1)}%</td><td></td><td>mean of the runs</td></tr>` : "");
-  $("plots").innerHTML = `<figure><figcaption><h3>Every seed</h3><span>One dot a seed, coloured by its shape; an open dot is still on its way. Press one to watch it.</span></figcaption>${strip(c)}</figure>
+  const split = c.points.some((p) => p.thin), none = split ? "<td></td><td></td>" : "";
+  const rows = Object.entries(names).map(([p, name]) => { const q = c.probes[p]; return `<tr><td>${name}</td><td class="n">${q.read ? num(q.middle) : "\u2013"}</td><td>${q.read ? `${num(q.low)} to ${num(q.high)}` : ""}</td>${split ? `<td class="n">${num(q.thick)}</td><td class="n">${num(q.thin)}</td>` : ""}<td>${q.read} of ${q.of}${q.refused.length ? `; ${q.refused.map(([r, k]) => `${refusal(r)} ${k}`).join(", ")}` : ""}</td></tr>`; }).join("")
+    + (c.curvature ? `<tr><td>curvature, mean over links</td><td class="n">${num(c.curvature.middle, 3)}</td><td>${num(c.curvature.low, 3)} to ${num(c.curvature.high, 3)}</td>${none}<td>${c.runs} of ${c.runs}</td></tr>` : "")
+    + (c.cubes ? `<tr><td>cubes a node (1 in a 3D grid)</td><td class="n">${num(c.cubes.middle, 3)}</td><td>at most ${num(c.cubes.high, 3)}</td>${none}<td>the lab\u2019s own count</td></tr>` : "")
+    + (c.right_degree != null ? `<tr><td>nodes at degree ${law.k}</td><td class="n">${num(100 * c.right_degree, 1)}%</td><td></td>${none}<td>mean of the runs</td></tr>` : "");
+  $("plots").innerHTML = `<figure><figcaption><h3>Every seed</h3><span>One dot a seed, coloured by its shape; a flat dot is a thin one, an open dot is still on its way. Press one to watch it.</span></figcaption>${strip(c)}</figure>
     <figure><figcaption><h3>The way down</h3><span>Energy above the lowest, a node, over sweeps, both on a log axis. One line a seed; dashed: from a random graph. A seed that has arrived touches the level line, the lowest energy.</span></figcaption>${ways(curves.curves, kinds, S.n)}</figure>
     ${law.k ? `<figure><figcaption><h3>Links a node</h3><span>The mean over the graph, from what it began with. The level line is the ${law.k} the law wants: the seeds come to it from both sides.</span></figcaption>${linksWay(curves.curves, kinds, law.k)}</figure>` : ""}
-    ${c.runs ? `<figure><figcaption><h3>What the probes read</h3><span>GSD\u2019s four dimension probes and its curvature probe, on the last graph of each run that ended</span></figcaption><div class="scroll"><table class="plain"><thead><tr><th>Probe</th><th class="n">Median</th><th>Range</th><th>Read on</th></tr></thead><tbody>${rows}</tbody></table></div></figure>` : ""}`;
+    ${c.runs ? `<figure><figcaption><h3>What the probes read</h3><span>GSD\u2019s four dimension probes and its curvature probe, on the last graph of each run that ended</span></figcaption><div class="scroll"><table class="plain"><thead><tr><th>Probe</th><th class="n">Median</th><th>Range</th>${split ? `<th class="n" data-tip="The median of those whose largest piece is at most four times as long as it is round">Thick</th><th class="n" data-tip="The median of the thin ones">Thin</th>` : ""}<th>Read on</th></tr></thead><tbody>${rows}</tbody></table></div></figure>` : ""}`;
 }
 
+const thins = (of) => { const k = of.filter((p) => p.thin).length; return !k ? "" : k === of.length ? ", thin" : `, ${k} thin`; };
 /* ---- a room: how the types share it, and a few seeds of each, replayed */
 function drawRoom(c, side) {
   const all = c.points.filter((p) => isFinal(p) === (side === "final")), room = $("room-" + side), open = side === "going"; room.hidden = !all.length;
@@ -51,9 +53,9 @@ function drawRoom(c, side) {
   const kinds = kindsIn(all), only = kinds.some((k) => k.name === G.only[side]) ? G.only[side] : (G.only[side] = null);
   $("count-" + side).textContent = ` ${big(all.length)}`;
   /* from each start a bar of its own, so that the two can be held against each other */
-  const starts = [...new Set(all.map((p) => p.start))].sort(), stackOf = (points, said) => { const parts = kinds.map((k) => [k.name, points.filter((p) => nameOf(p) === k.name).length]).filter(([, k]) => k); return `<div class="stack">${said ? `<span>from ${said}, ${big(points.length)}</span>` : ""}${parts.map(([name, k]) => `<i class="${open ? "open" : ""}" style="flex:${k};--hue:${kindHue(name)}" data-tip="${said ? `From ${said}, ` : ""}${esc(label(name))}: ${k} of ${points.length}. The true share lies between ${range(k, points.length)} (95%)">${k / points.length > 0.06 ? percent(k, points.length) : ""}</i>`).join("")}</div>`; };
+  const starts = [...new Set(all.map((p) => p.start))].sort(), stackOf = (points, said) => { const parts = kinds.flatMap((k) => { const own = points.filter((p) => nameOf(p) === k.name), thin = own.filter((p) => p.thin).length; return [[k.name, own.length - thin, ""], [k.name, thin, "thin"]]; }).filter(([, k]) => k); return `<div class="stack">${said ? `<span>from ${said}, ${big(points.length)}</span>` : ""}${parts.map(([name, k, thin]) => `<i class="${open ? "open" : thin}" style="flex:${k};--hue:${kindHue(name)}" data-tip="${said ? `From ${said}, ` : ""}${esc(label(name))}${thin && ", thin"}: ${k} of ${points.length}. The true share lies between ${range(k, points.length)} (95%)">${k / points.length > 0.06 ? percent(k, points.length) : ""}</i>`).join("")}</div>`; };
   $("dist-" + side).innerHTML = `${starts.length > 1 ? starts.map((s) => stackOf(all.filter((p) => p.start === s), s)).join("") : stackOf(all, "")}
-    <div class="chips">${kinds.map((k) => `<button type="button" data-only="${side}" data-name="${esc(k.name)}" aria-pressed="${only === k.name}" style="--hue:${kindHue(k.name)}" class="${open ? "open" : ""}" data-tip="${esc([MEANS[k.name], open ? becameOf(k.name) : "", "Press to show only these."].filter(Boolean).join(" "))}"><i></i>${esc(label(k.name))} <b>${percent(k.of.length, all.length)}</b> <span>${k.of.length}</span></button>`).join("")}${only ? `<button type="button" class="quiet" data-only="${side}" data-name="">Show all types</button>` : ""}</div>`;
+    <div class="chips">${kinds.map((k) => `<button type="button" data-only="${side}" data-name="${esc(k.name)}" aria-pressed="${only === k.name}" style="--hue:${kindHue(k.name)}" class="${open ? "open" : ""}" data-tip="${esc([MEANS[k.name], open ? becameOf(k.name) : "", "Press to show only these."].filter(Boolean).join(" "))}"><i></i>${esc(label(k.name))} <b>${percent(k.of.length, all.length)}</b> <span>${k.of.length}${thins(k.of)}</span></button>`).join("")}${only ? `<button type="button" class="quiet" data-only="${side}" data-name="">Show all types</button>` : ""}</div>${all.some((p) => p.thin) ? `<p class="fore">${THIN_SAID}</p>` : ""}`;
   /* one of each type, then a second of each, until the room is full */
   const grid = $("grid-" + side), least = Math.min(236, grid.clientWidth), slots = Math.max(1, Math.floor((grid.clientWidth + 12) / (least + 12))) * G.rows, shown = (p) => G.boxes.has(side + p.id);
   const lists = kinds.filter((k) => !only || k.name === only).map((k) => [...k.of].sort(open ? (a, b) => (b.first || 0) - (a.first || 0) || shown(b) - shown(a) || (b.running || 0) - (a.running || 0) || b.share - a.share || a.seed - b.seed : (a, b) => a.seed - b.seed));
@@ -83,7 +85,7 @@ const atLowest = (g) => g?.above != null && g.above <= 1e-9;
 
 function makeBox(p, side) {
   const el = document.createElement("article"); el.className = side === "going" ? "box open" : "box";
-  el.innerHTML = `<header><i></i><b></b><span></span></header><canvas></canvas><div class="line"><i></i></div><footer><span class="at"></span>${side === "going" ? `<button type="button" data-first="${p.id}"></button>` : ""}</footer>`;
+  el.innerHTML = `<header><i></i><b></b><span></span></header><p class="made"></p><canvas></canvas><div class="line"><i></i></div><footer><span class="at"></span>${side === "going" ? `<button type="button" data-first="${p.id}"></button>` : ""}</footer>`;
   const said = el.querySelector(".at"), bar = el.querySelector(".line i"), b = { el, side, id: p.id }; let last = 0;
   b.player = new Player(el.querySelector("canvas"), COLOURS, { onpress: () => openRun(p.id), ontick: (q) => {
     const now = performance.now(); if (now - last < 110) return; last = now; bar.style.width = `${q.length > 1 ? 100 * Math.max(0, q.at) / (q.length - 1) : 100}%`;
@@ -92,7 +94,7 @@ function makeBox(p, side) {
   return b;
 }
 function tellBox(b, p) {
-  const name = nameOf(p); b.el.style.setProperty("--hue", kindHue(name)); b.el.querySelector("header b").textContent = label(name);
+  const name = nameOf(p); b.el.style.setProperty("--hue", kindHue(name)); b.el.querySelector("header b").textContent = label(name); const made = b.el.querySelector(".made"); made.textContent = p.made_of ? `${measuresOf(p.made_of)}${p.thin ? ", thin" : ""}` : ""; made.hidden = !p.made_of; if (p.made_of) made.dataset.tip = `Steps round \u00d7 length (nodes over steps)${p.made_of.length > 1 ? ", after the nodes of each piece" : ""}. ${p.thin ? THIN_SAID : ""}`;
   b.el.querySelector("header span").textContent = `${S.start === "both" ? `${p.start}, ` : ""}seed ${p.seed}${b.side === "final" || !p.going ? "" : p.first ? ", first" : atLowest(p) ? ", at the lowest" : p.running ? ", running" : p.paused ? ", paused" : ""}`;
   if (p.going) { const f = b.el.querySelector("[data-first]"); const live = p.first || !D.admin; f.textContent = live ? "Watch live" : "Run first"; f.dataset.on = live ? 1 : ""; f.hidden = !D.admin && !p.running; b.el.title = `${startSaid(p)}. ${percent(p.share, 1)} of its nodes are right so far${p.above == null ? "" : `; ${num(p.above, 4)} a node above the lowest energy`}${atLowest(p) ? ". It ends as soon as its turn comes" : ""}`; }
   else if (b.side === "going") b.el.querySelector("[data-first]")?.remove();
@@ -120,7 +122,7 @@ function strip(c) {
   const W = plotWide(), H = 250, B = 34, r = c.points.every(isFinal) ? Math.max(3.4, Math.min(10, Math.sqrt((W - 28) * (H - 64) * 0.5 / (4 * c.points.length)))) : c.points.length > 160 ? 3.4 : 5, high = Math.floor((H - B - 22) / (2 * r)), low = H - B - 9;
   const there = kindsIn(c.points.filter(isFinal)).flatMap((k) => k.of), rest = c.points.filter((p) => !isFinal(p)).sort((a, b) => a.above - b.above), rows = Math.min(high, Math.max(1, Math.ceil(Math.sqrt(there.length * (rest.length ? 0.7 : 0.3))))), cols = there.length ? Math.max(9, Math.ceil(there.length / rows)) : 0;
   const L = 14 + (cols ? cols * 2 * r + 26 : 0), R = 14, top = Math.max(0.02, ...rest.map((p) => p.above)) * 1.06, x = (v) => L + (W - L - R) * v / top, lots = new Map();
-  const dot = (p, cx, cy) => `<circle class="dot ${p.going ? "onway" : ""} ${S.picked === p.id ? "on" : ""}" style="--hue:${kindHue(nameOf(p))}" data-run="${p.id}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r - (p.going ? 0.6 : 0)}" data-tip="${startSaid(p)}, seed ${p.seed}: ${esc(label(nameOf(p)))}${p.going ? " so far" : ""}${isFinal(p) || p.above == null ? "" : `, ${num(p.above, 4)} above the lowest`}, ${short(p.sweeps)} sweeps, ${span(p.cpu)}"/>`;
+  const dot = (p, cx, cy) => `<ellipse class="dot ${p.going ? "onway" : ""} ${S.picked === p.id ? "on" : ""}" style="--hue:${kindHue(nameOf(p))}" data-run="${p.id}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="${r - (p.going ? 0.6 : 0)}" ry="${p.thin ? r * 0.42 : r - (p.going ? 0.6 : 0)}" data-tip="${startSaid(p)}, seed ${p.seed}: ${esc(label(nameOf(p)))}${p.made_of ? ` ${measuresOf(p.made_of)}${p.thin ? ", thin" : ""}` : ""}${p.going ? " so far" : ""}${isFinal(p) || p.above == null ? "" : `, ${num(p.above, 4)} above the lowest`}, ${short(p.sweeps)} sweeps, ${span(p.cpu)}"/>`;
   let dots = there.map((p, i) => dot(p, 14 + r + Math.floor(i / rows) * 2 * r, low - (i % rows) * 2 * r)).join("");
   for (const p of rest) { const at = Math.round((x(p.above) - L) / (2 * r)), k = lots.get(at) || 0; lots.set(at, k + 1); dots += dot(p, L + at * 2 * r + Math.floor(k / high) * 3, low - (k % high) * 2 * r); }
   return `<svg viewBox="0 0 ${W} ${H}" width="100%">${cols ? `<path class="floor" d="M14 ${H - B}H${L - 26}"/><text x="14" y="${H - B + 19}">at the lowest</text>` : ""}${rest.length ? `${ticks(top).filter((v) => v || !cols).map((v) => `<path class="ax" d="M${x(v)} ${H - B}v5"/><text x="${x(v)}" y="${H - B + 19}" text-anchor="middle">${v}</text>`).join("")}<path class="ax" d="M${L} ${H - B}H${W - R}"/><text x="${W - R}" y="12" text-anchor="end">energy above the lowest, a node</text>` : ""}${dots}</svg>`;
@@ -177,7 +179,7 @@ function drawWait(l) {
 }
 function tellOpen(mine) {
   const { run, law, live: l } = mine, r = run.result, g = l.goes || run.goes, first = l.first;
-  $("graphsaid").textContent = `${law.name}, N = ${big(run.n)}, seed ${run.seed}: ${r ? label(r.end) : g?.looks && g.looks !== OPEN ? `now ${label(g.looks)}` : OPEN}`;
+  $("graphsaid").textContent = `${hashOf(law)}, N = ${big(run.n)}, seed ${run.seed}: ${r ? `${label(r.end)}${r.made_of?.length === 1 && r.made_of[0].round ? ` ${r.made_of[0].round} \u00d7 ${Math.round(r.made_of[0].long)}` : ""}` : g?.looks && g.looks !== OPEN ? `now ${label(g.looks)}` : OPEN}`;
   drawWait(l);
   $("graphnow").textContent = `${r ? (r.reached ? "At the lowest energy" : r.floor_a_node == null ? "Ended. The lowest energy of this law is not known" : "Stopped above the lowest energy") : placeOf(l)}${!r && atLowest(g) ? ". At the lowest energy right now; it ends as soon as its turn comes" : ""}`;
   $("g-mode").hidden = !!r; $("g-first").hidden = !!r || !D.admin; $("g-first").textContent = first ? "Let it take turns again" : "Run this seed first"; $("g-first").dataset.on = first ? 1 : "";
@@ -187,7 +189,7 @@ function tellOpen(mine) {
     : g ? [...began, ["Energy a node", num(g.energy_a_node, 4)], ["Lowest possible", num(g.floor_a_node, 2)], ["Sweeps so far", big(g.sweeps)], ["Changes made", big(g.changes)], ["Mean degree", num(g.mean_degree, 3)], ["Pieces", g.pieces ?? "\u2013"], ["Nodes right so far", g.share == null ? "\u2013" : percent(g.share, 1)], ["Engine time", span(g.cpu)], ["Turns taken", l.turns]] : [];
   const words = r?.sheet?.words && !/no closed/.test(r.end) ? `GSD\u2019s sheet reader: ${r.sheet.words}` : (g?.words || run.words) ? `The lab\u2019s reader: ${g?.words || run.words}` : "";
   const fore = !r && g?.looks && S.forecast?.key === cellKey() && run.law === S.law && run.n === S.n ? becameOf(g.looks) : "";
-  $("graphfacts").innerHTML = facts.map(([a, b]) => `<div><span>${esc(a)}</span><b>${esc(b)}</b></div>`).join("") + (words ? `<p>${esc(words)}</p>` : "") + (fore ? `<p>${esc(fore)}</p>` : "");
+  $("graphfacts").innerHTML = facts.map(([a, b]) => `<div><span>${esc(a)}</span><b>${esc(b)}</b></div>`).join("") + (r?.made_of ? `<p>Made of ${esc(wholeOf(r.made_of))}.</p>` : "") + (words ? `<p>${esc(words)}</p>` : "") + (fore ? `<p>${esc(fore)}</p>` : "");
 }
 /* how it goes, for as long as it is open: several times a second where it is watched live */
 async function follow(mine) {
