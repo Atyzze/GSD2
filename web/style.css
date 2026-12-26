@@ -136,7 +136,7 @@ summary{cursor:pointer;color:var(--soft)}
 .going p{line-height:1.25}
 .going small{color:var(--soft);font-size:.9rem;display:block}
 .going svg{width:100%;height:46px;display:block}
-.slothint{margin:0 0 .6rem}
+.slothint{margin:0 0 .6rem;max-width:none}
 .slot{grid-column:1/-1;height:5px;background:var(--sunk);overflow:hidden}
 .slot i{display:block;height:100%;background:var(--hue);transform-origin:0 50%;animation:slot linear both}
 .slot.kept i{animation:none;background:repeating-linear-gradient(115deg,var(--hue) 0 3px,transparent 3px 7px)}
