@@ -14,6 +14,7 @@ def main() -> None:
     parser.add_argument("--workers", type=int, help="how many runs at once (default: one a core; can be changed on the page)")
     parser.add_argument("--data", type=Path, help="where runs are kept (default: data/)")
     parser.add_argument("--go", action="store_true", help="go on at once with runs left from an earlier session, without a press on the page")
+    parser.add_argument("--no-browser", action="store_true", help="do not open the page in your browser")
     given = parser.parse_args()
     if sys.version_info < (3, 12):
         raise SystemExit("the lab needs Python 3.12 or newer, as GSD does")
@@ -23,7 +24,7 @@ def main() -> None:
     except ImportError:
         raise SystemExit("numpy and scipy are missing: start with  uv run python run.py") from None
     from lab import DATA, server
-    server.serve(given.port, given.host, given.allow_host, given.workers, given.data or DATA, given.go)
+    server.serve(given.port, given.host, given.allow_host, given.workers, given.data or DATA, given.go, not given.no_browser)
 
 
 if __name__ == "__main__":

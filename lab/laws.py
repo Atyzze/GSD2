@@ -9,7 +9,7 @@ from graph_scale_dynamics.domain.model import candidate_id
 from graph_scale_dynamics.dsl import dsl
 
 RUNGS = (64, 256, 1024, 4096)
-BUILT_IN = [
+BUILT_IN = [  # only the one with at_first (_degree_4) is run by itself in a new folder, and ticked on the page; the others when they are asked for
     {"id": "d3", "k": 3, "anchor": 5.0, "square": 6.0, "overlap": 1.0, "beta": 4.0, "swap": 0.15, "name": "Degree 3",
      "aims": "separate cubes", "about": "Three links a node: only a cube reaches the floor."},
     {"id": "d5", "k": 5, "anchor": 5.0, "square": 6.0, "overlap": 1.0, "beta": 4.0, "swap": 0.15, "name": "Degree 5",
@@ -238,7 +238,7 @@ def _degree_4() -> dict:
     """CONTROL's energy at the coupled beta: 3.95 at 256 nodes, and 0.55 more for each e-fold of them, which is 0.9 + 0.55 ln N."""
     found = spec(CONTROL)
     found["dynamics"].update(beta=coupled(BETA_AT), beta_scale={"scale": PLUS, "r": COUPLED[1]})
-    return {**custom(found), "id": "d4n", "by_size": True, "control": True, "name": "Degree 4", "aims": "tori and Klein bottles", "about": "Grown colder the larger it is, at \u03b2 = 0.9 + 0.55 ln N, since a larger sheet melts sooner."}
+    return {**custom(found), "id": "d4n", "by_size": True, "control": True, "at_first": True, "name": "Degree 4", "aims": "tori and Klein bottles", "about": "Grown colder the larger it is, at \u03b2 = 0.9 + 0.55 ln N, since a larger sheet melts sooner."}
 
 
 BUILT_IN.insert(1, _degree_4())

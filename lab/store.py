@@ -9,6 +9,8 @@ import time
 import zlib
 from pathlib import Path
 
+# what a run can be: queued (in line), running, paused (set aside by hand, until it is let go on), done, failed, cancelled (let go of)
+OPEN = "('queued', 'running', 'paused')"
 RESTS = 4  # times that a run at the lowest energy goes before the others
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS laws (id TEXT PRIMARY KEY, at INTEGER, law TEXT NOT NULL);
@@ -51,6 +53,7 @@ class Store:
                 self.db.execute("ALTER TABLE runs ADD COLUMN had REAL NOT NULL DEFAULT 0")
                 self.db.execute("UPDATE runs SET had=COALESCE(json_extract(goes, '$.cpu'), 0) WHERE goes IS NOT NULL")
             self.db.execute("CREATE INDEX IF NOT EXISTS runs_in_line ON runs (status, first DESC, near DESC, turns, batch DESC, place, id)")
+            self.db.execute("CREATE INDEX IF NOT EXISTS runs_by_state ON runs (law, n, status)")
             self.db.execute("UPDATE runs SET status='queued', began=NULL WHERE status='running'")
             self.db.commit()
 
@@ -79,14 +82,14 @@ class Store:
     def add_batch(self, asked: dict, runs: list[tuple]) -> dict:
         """runs: (law, n, seed, start, engine, sweeps, seconds, until, place). One already made with the same limits, or waiting, is not asked for again."""
         with self.lock:
-            known = {(row["law"], row["n"], row["seed"], row["start"], row["engine"], row["sweeps"], row["seconds"], row["until"]) for row in self.ask("SELECT law, n, seed, start, engine, sweeps, seconds, until FROM runs WHERE status NOT IN ('failed', 'cancelled')")}
-            fresh = [row for row in runs if row[:8] not in known]
+            known = {(row["law"], row["n"], row["seed"], row["start"], row["engine"], row["sweeps"], row["seconds"], row["until"]): row["status"] for row in self.ask("SELECT law, n, seed, start, engine, sweeps, seconds, until, status FROM runs WHERE status NOT IN ('failed', 'cancelled')")}
+            fresh, paused = [row for row in runs if row[:8] not in known], sum(known.get(row[:8]) == "paused" for row in runs)
             if not fresh:
-                return {"batch": None, "asked": 0, "there_already": len(runs)}
+                return {"batch": None, "asked": 0, "there_already": len(runs), "paused": paused}
             batch = self.do("INSERT INTO batches (made, asked) VALUES (?, ?)", time.time(), json.dumps(asked))
             self.db.executemany("INSERT INTO runs (batch, law, n, seed, start, engine, sweeps, seconds, until, place, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued')", [(batch, *row) for row in fresh])
             self.db.commit()
-            return {"batch": batch, "asked": len(fresh), "there_already": len(runs) - len(fresh)}
+            return {"batch": batch, "asked": len(fresh), "there_already": len(runs) - len(fresh), "paused": paused}
 
     def keep_how_it_goes(self, run: int, goes: dict, edges) -> None:
         """Of a run that is set aside. One that stands at the lowest energy just then has little left to do, so it goes before the others that wait: a few times, since some flicker there for long."""

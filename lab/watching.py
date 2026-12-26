@@ -27,10 +27,12 @@ class Watching:
         run, on = int(given["id"]), bool(given.get("on", True))
         with self.lock:
             found = self.store.ask("SELECT status FROM runs WHERE id=?", run)
-            if not found or found[0]["status"] not in ("queued", "running"):
+            if not found or found[0]["status"] not in ("queued", "running", "paused"):
                 raise ValueError("that run is not waiting or running")
             at = time.time() if on else 0.0
-            self.store.do("UPDATE runs SET first=? WHERE id=?", at, run)
+            self.store.do("UPDATE runs SET first=?, status=CASE WHEN ? AND status='paused' THEN 'queued' ELSE status END WHERE id=?", at, on, run)
+            if on and self.stopping.get(run) == "paused":
+                self.stopping[run] = "queued"
             self.others = (None, 0.0, [])
             for one in self.workers.values():
                 if one["run"] == run:
@@ -42,7 +44,7 @@ class Watching:
         law, n = self.law(str(given["law"])), int(given["n"])
         start, engine = str(given.get("start") or "empty"), str(given.get("engine") or "auto")
         if given.get("seed") in (None, ""):
-            [last] = self.store.ask("SELECT MAX(seed) AS seed, MIN(CASE WHEN status='queued' AND goes IS NULL AND turns=0 AND first=0 THEN seed END) AS waits FROM runs WHERE law=? AND n=? AND start=? AND engine=?", law["id"], n, start, engine)
+            [last] = self.store.ask("SELECT MAX(seed) AS seed, MIN(CASE WHEN status IN ('queued', 'paused') AND goes IS NULL AND turns=0 AND first=0 THEN seed END) AS waits FROM runs WHERE law=? AND n=? AND start=? AND engine=?", law["id"], n, start, engine)
             seed = last["waits"] if last["waits"] is not None else 0 if last["seed"] is None else last["seed"] + 1
         else:
             seed = int(given["seed"])
@@ -50,7 +52,7 @@ class Watching:
         self.ask_for({"laws": [law["id"]], "sizes": [n], "first_seed": seed, "seeds": 1, "start": start, "engine": engine, "until": "floor"})
         self.paused = paused
         [row] = self.store.ask("SELECT id, status FROM runs WHERE law=? AND n=? AND seed=? AND start=? AND engine=? AND status NOT IN ('failed', 'cancelled') ORDER BY id DESC LIMIT 1", law["id"], n, seed, start, engine)
-        if row["status"] in ("queued", "running"):
+        if row["status"] in ("queued", "running", "paused"):
             self.first({"id": row["id"]})
         return {"id": row["id"], "seed": seed}
 
@@ -210,7 +212,7 @@ class Watching:
         if held is None or held[0] != stamp:
             frames = [frame for _sweeps, frame in film.split(film.read_raw(own))[1]]
             told = json.loads(row["result"] or row["goes"] or "{}")
-            stands = row["edges"] is not None and (row["status"] in ("done", "queued") or not frames)
+            stands = row["edges"] is not None and (row["status"] in ("done", "queued", "paused") or not frames)
             if stands and (row["status"] == "done" or not frames or film.sweeps_of(frames[-1]) < told.get("sweeps", 0) * (1 - 1e-9)):
                 frames = film.ended_in(frames, row["n"], unpacked(row["edges"]), told, self.law(row["law"]))
             held = (stamp, frames)

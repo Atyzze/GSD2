@@ -90,7 +90,7 @@ function makeBox(p, side) {
 }
 function tellBox(b, p) {
   const name = nameOf(p); b.el.style.setProperty("--hue", kindHue(name)); b.el.querySelector("header b").textContent = label(name);
-  b.el.querySelector("header span").textContent = `seed ${p.seed}${b.side === "final" || !p.going ? "" : p.first ? ", first" : atLowest(p) ? ", at the lowest" : p.running ? ", running" : ""}`;
+  b.el.querySelector("header span").textContent = `seed ${p.seed}${b.side === "final" || !p.going ? "" : p.first ? ", first" : atLowest(p) ? ", at the lowest" : p.running ? ", running" : p.paused ? ", paused" : ""}`;
   if (p.going) { const f = b.el.querySelector("[data-first]"); f.textContent = p.first ? "Watch live" : "Run first"; f.dataset.on = p.first ? 1 : ""; b.el.title = `${percent(p.share, 1)} of its nodes are right so far${p.above == null ? "" : `; ${num(p.above, 4)} a node above the lowest energy`}${atLowest(p) ? ". It ends as soon as its turn comes" : ""}`; }
   else if (b.side === "going") b.el.querySelector("[data-first]")?.remove();
   if (b.sweeps !== p.sweeps) { b.sweeps = p.sweeps; loadFilm(b); }
@@ -150,7 +150,7 @@ async function loadOpen(mine) {
 }
 const STOPPED = { ceiling: "at its sweep limit", frozen: "at rest", completed: "settled, still moving", "on the floor": "at the lowest energy", mean_degree_cap: "too dense", "out of time": "out of time" };
 const HELD = { race: "the engine race has the machine to itself", study: "the study has every core" };
-const NOT_IN_LINE = { cancelled: "Let go of: it waits no more", failed: "It failed; the Run page says why", done: "It has just ended" };
+const NOT_IN_LINE = { cancelled: "Stopped: it waits no more", paused: "Paused, until you let it go on on the Run page or run it first", failed: "It failed; the Run page says why", done: "It has just ended" };
 const clockAt = (left) => { const at = new Date(Date.now() + 1000 * left), today = at.toDateString() === new Date().toDateString(); return at.toLocaleString([], { ...(today ? {} : { weekday: "short", day: "numeric", month: "short" }), hour: "2-digit", minute: "2-digit" }); };
 function placeOf(l) {
   if (NOT_IN_LINE[l.status]) return NOT_IN_LINE[l.status];
