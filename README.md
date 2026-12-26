@@ -24,8 +24,27 @@ Ctrl+C saves the runs under way. At the next start they wait for a press on **Go
 | `--data ~/other` | keep the runs in another folder |
 | `--go` | go on with waiting runs at once, without the press |
 | `--no-browser` | do not open the page |
+| `--base-path /research` | only where a proxy passes the path of the site on to the lab; see below |
 
 The Rust engine is the only one that needs a step of its own: `tools/build_rust.sh` (needs cargo).
+
+## Who may change it
+
+**Everyone who reaches the page may look; only who signs in can change anything.** A visitor has Compare, the films, the live view, the state of the runs, the race and the studies, and the CSV. The server refuses every change that comes without this start's token, wherever it comes from. You sign in in one of these ways:
+
+- **By the browser that the lab opens at its start.** That one is signed in already, by an address that works once.
+- **By the admin link** in `data/admin-link`, a file that only you can read. Every start writes a new one, so the last one ends with the lab.
+- **By a passphrase**, if there is a file `.admin-passphrase` with four characters or more on its first line, in this folder or one above it; the nearest counts. It is GSD's file and works as it does there, `GSD_DASHBOARD_ADMIN_PASSPHRASE_FILE` and `#snek=...` too. Press **Sign in** on the page. It outlives a restart. Wrong guesses are judged one a second, from everywhere together; still, on a public site choose a long one, and reach it over HTTPS only.
+
+The browser stays signed in, in all its tabs, until you sign out or the lab is started again.
+
+## On a site, in place of GSD
+
+```fish
+uv run python run.py --port 8765 --allow-host example.org
+```
+
+Stop GSD first if it has that port. The site's own web server (nginx, Caddy or another) passes requests on to that port, as it did for GSD, and adds the HTTPS. The page works under any path, such as `/research/`, with the slash at the end; if the web server passes that path on instead of taking it away, add `--base-path /research`. If it runs on another machine, add `--host 0.0.0.0`. What many visitors ask for is made once for all of them and sent pressed together, and a visitor's page asks half as often as yours.
 
 ## Watching
 
@@ -147,6 +166,7 @@ uv run python tools/check_draws.py                 # are the engines under the O
 uv run python tools/check_slots.py                 # does every run get its slots of one minute, in turn? (made-up runs on a made-up clock)
 uv run python tools/check_line.py                  # does a waiting run get its slot when the page says it will? (the same)
 uv run python tools/check_run_page.py              # do runs put first stay on top, and is the time told of a run all it has had? (the same)
+uv run python tools/check_door.py                  # can a visitor change anything, or learn what lets one in? (over HTTP)
 uv run python tools/check_bulk.py                  # are runs paused, let go on and stopped in bulk, and does a stop hold? (the same)
 uv run python tools/check_runs.py                  # does a run on the Compare page, its film and its end hold, change by change? (some three minutes)
 ```
@@ -154,6 +174,7 @@ uv run python tools/check_runs.py                  # does a run on the Compare p
 ## Files
 
 - `lab/laws.py` holds the laws, those of the dial and any other, and how a temperature follows N.
+- `lab/door.py` says who may change the lab, with `web/door.js` on the page; `lab/shared.py` keeps the answers that many ask for.
 - `web/bulk.js` is the table that pauses and stops runs in bulk; `Lab.line` in `lab/server.py` does it.
 - `web/custom.js` is the Custom Hamiltonian tab. The card itself, `web/card/`, is GSD's own, copied unchanged (`web/card/FROM_GSD.json` has the commit).
 - `lab/study.py` plans the study and reckons its answers, `lab/trial.py` makes one trial of it, `lab/melting.py` measures where a sheet melts.

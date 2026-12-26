@@ -33,7 +33,7 @@ function drawMatrix() {
     out += "</tr>";
   }
   $("matrix").innerHTML = out + "</tbody></table>";
-  $("matrixfoot").innerHTML = S.summary.cells.some((c) => c.runs + c.going) ? "" : `No finished runs for this engine and start yet. <a href="#run" style="color:inherit">Start some</a>.`;
+  $("matrixfoot").innerHTML = S.summary.cells.some((c) => c.runs + c.going) ? "" : `No finished runs for this engine and start yet.${D.admin ? ` <a href="#run" style="color:inherit">Start some</a>.` : ""}`;
 }
 
 /* the run page */
@@ -95,14 +95,14 @@ function drawRunning(running, laws) {
 function drawRun() {
   const st = S.state;
   drawBulk(); drawRunning(st.running, st.laws);
-  if (!st.running.length) $("running").innerHTML = `<p class="empty">${st.race ? "The engine race has the machine to itself. Runs go on when it ends." : st.paused ? `${big(st.counts.queued || 0)} runs wait. Press Go on: those already begun go on from the move they were saved at.` : st.counts.paused ? `Nothing runs. ${runsSaid(st.counts.paused)} ${st.counts.paused === 1 ? "is" : "are"} paused.` : "Nothing runs. Ask for some on the left."}</p>`;
+  if (!st.running.length) $("running").innerHTML = `<p class="empty">${st.race ? "The engine race has the machine to itself. Runs go on when it ends." : st.paused ? `${big(st.counts.queued || 0)} runs wait.${D.admin ? " Press Go on: those already begun go on from the move they were saved at." : " The lab is paused."}` : st.counts.paused ? `Nothing runs. ${runsSaid(st.counts.paused)} ${st.counts.paused === 1 ? "is" : "are"} paused.` : `Nothing runs.${D.admin ? " Ask for some on the left." : ""}`}</p>`;
   const { begun, seconds } = st.kept, ended = st.counts.done || 0;
   $("keptsaid").textContent = ended + begun ? `${big(ended)} run${ended === 1 ? "" : "s"} ended${begun ? `, ${big(begun)} still going` : ""}, ${span(seconds)} of processor time.` : "No run has ended or been saved yet."; $("keptcsv").hidden = !(ended + begun);
-  $("batches").innerHTML = st.batches.length ? st.batches.map((b) => { const a = b.asked, open = b.queued + b.running + b.paused; return `<div class="batch"><p><b>${a.laws.map((id) => esc(st.laws.find((l) => l.id === id)?.name || id)).join(", ")}</b> at N = ${a.sizes.map(big).join(", ")}</p><small>seeds ${big(a.first_seed)} to ${big(a.first_seed + a.seeds - 1)}, from ${a.start}, ${esc(st.engines.find((e) => e.id === a.engine)?.label || a.engine)}${a.until === "gsd" ? ", to GSD\u2019s own end" : ""}${Object.values(a.sweeps).some(Boolean) ? ", with sweep limits" : ""}. ${big(b.done)} of ${big(b.runs)} done${b.paused ? `, ${big(b.paused)} paused` : ""}${b.failed ? `, ${big(b.failed)} failed` : ""}${b.cancelled ? `, ${big(b.cancelled)} stopped` : ""}</small><div class="acts">${b.queued + b.running ? `<button type="button" data-line="pause" data-batch="${b.id}">Pause</button>` : ""}${b.paused ? `<button type="button" data-line="go" data-batch="${b.id}">Go on</button>` : ""}${open ? `<button type="button" data-stop="${b.id}">Stop</button>` : `<button type="button" data-delete="${b.id}">Delete</button>`}</div><div class="bar"><i style="flex:${b.done}"></i><i class="r" style="flex:${b.running}"></i><i class="f" style="flex:${b.failed}"></i><i class="p" style="flex:${b.paused}"></i><span style="flex:${b.queued + b.cancelled}"></span></div></div>`; }).join("") : `<p class="empty">Nothing asked for yet.</p>`;
+  $("batches").innerHTML = st.batches.length ? st.batches.map((b) => { const a = b.asked, open = b.queued + b.running + b.paused; return `<div class="batch"><p><b>${a.laws.map((id) => esc(st.laws.find((l) => l.id === id)?.name || id)).join(", ")}</b> at N = ${a.sizes.map(big).join(", ")}</p><small>seeds ${big(a.first_seed)} to ${big(a.first_seed + a.seeds - 1)}, from ${a.start}, ${esc(st.engines.find((e) => e.id === a.engine)?.label || a.engine)}${a.until === "gsd" ? ", to GSD\u2019s own end" : ""}${Object.values(a.sweeps).some(Boolean) ? ", with sweep limits" : ""}. ${big(b.done)} of ${big(b.runs)} done${b.paused ? `, ${big(b.paused)} paused` : ""}${b.failed ? `, ${big(b.failed)} failed` : ""}${b.cancelled ? `, ${big(b.cancelled)} stopped` : ""}</small><div class="acts keeper">${b.queued + b.running ? `<button type="button" data-line="pause" data-batch="${b.id}">Pause</button>` : ""}${b.paused ? `<button type="button" data-line="go" data-batch="${b.id}">Go on</button>` : ""}${open ? `<button type="button" data-stop="${b.id}">Stop</button>` : `<button type="button" data-delete="${b.id}">Delete</button>`}</div><div class="bar"><i style="flex:${b.done}"></i><i class="r" style="flex:${b.running}"></i><i class="f" style="flex:${b.failed}"></i><i class="p" style="flex:${b.paused}"></i><span style="flex:${b.queued + b.cancelled}"></span></div></div>`; }).join("") : `<p class="empty">Nothing asked for yet.</p>`;
   if (document.activeElement !== $("workers")) $("workers").value = st.workers.wanted;
 }
 $("batches").addEventListener("click", async (e) => { const { stop, delete: gone, line, batch } = e.target.dataset; if (line) await ask("/api/line", { do: line, batch: +batch }); else if (stop) await ask("/api/stop", { what: "batch", id: +stop }); else if (gone) { if (e.target.dataset.sure) { await ask("/api/delete", { batch: +gone }); S.seen = ""; } else { e.target.dataset.sure = 1; e.target.textContent = "Delete its runs?"; return; } } else return; look(); });
-async function drawFailed() { const k = S.state.counts.failed || 0; if (!k) { $("failed").innerHTML = ""; return; } const f = await ask("/api/failed"); $("failed").innerHTML = `<h2>Failed</h2>${f.runs.slice(0, 8).map((r) => `<details class="batch"><summary>${esc(r.law)}, N = ${big(r.n)}, seed ${r.seed}: ${esc((r.error || "").split("\n")[0])}</summary><pre style="white-space:pre-wrap;font-size:.8rem">${esc(r.error)}</pre></details>`).join("")}`; }
+async function drawFailed() { const k = D.admin ? S.state.counts.failed || 0 : 0; if (!k) { $("failed").innerHTML = ""; return; } const f = await ask("/api/failed"); $("failed").innerHTML = `<h2>Failed</h2>${f.runs.slice(0, 8).map((r) => `<details class="batch"><summary>${esc(r.law)}, N = ${big(r.n)}, seed ${r.seed}: ${esc((r.error || "").split("\n")[0])}</summary><pre style="white-space:pre-wrap;font-size:.8rem">${esc(r.error)}</pre></details>`).join("")}`; }
 
 /* the engine page */
 const RACERS = { auto: ["var(--ink)", "", 3], sampler: ["var(--k1)", "", 2], sheet_moves: ["var(--k2)", "", 2], babe_moves: ["var(--k3)", "", 2], quiet_moves: ["var(--k4)", "5 4", 2], vector: ["var(--rest)", "", 1.5], base_asm: ["var(--rest)", "", 1.5], c: ["var(--rest)", "", 1.5], rust: ["var(--rest)", "", 1.5], python: ["var(--rest)", "2 3", 1.5] };
@@ -117,7 +117,7 @@ async function raceLength() {
   try { const r = await ask(`/api/race/length?laws=${q.laws}&sizes=${q.sizes}&starts=${q.starts}&seconds=${q.seconds}&seeds=${q.seeds}`); said.textContent = `Takes at most ${span(r.seconds)} on ${r.cores} core${r.cores > 1 ? "s" : ""}; your runs wait meanwhile.`; } catch (w) { said.textContent = w.message; }
 }
 function drawRaceForm() {
-  if ($("raceask").childElementCount) return;
+  if (!D.admin || $("raceask").childElementCount) return;
   const box = (name, value, text, on) => `<label><input type="checkbox" name="${name}" value="${value}" ${on ? "checked" : ""}>${esc(text)}</label>`, pick = (id, all, on, word) => `<select id="${id}">${all.map((v) => `<option value="${v}" ${v === on ? "selected" : ""}>${word(v)}</option>`).join("")}</select>`;
   $("raceask").innerHTML = `<div>${S.state.laws.map((l) => box("rl", l.id, l.name, l.control)).join("")}</div><div>${S.state.rungs.map((n) => box("rn", n, `N = ${big(n)}`, true)).join("")}</div><div>${Object.entries(FROM).map(([id, said]) => box("rs", id, `from ${said}`, true)).join("")}</div><div><label>Time each ${pick("r-seconds", [10, 30, 120, 600], 30, (v) => (v < 60 ? `${v} s` : `${v / 60} min`))}</label><label>Seeds ${pick("r-seeds", [1, 3, 5, 10], 3, String)}</label><button type="button" id="racego">Race the engines</button><span class="hint" id="racelong"></span></div>`;
   $("raceask").onchange = raceLength; raceLength();
@@ -133,7 +133,7 @@ function raceSum(rows) {
 const raceFirst = (sums) => Object.entries(sums).filter(([, q]) => q && !q.error).sort(([, a], [, b]) => (b.there === b.seeds) - (a.there === a.seeds) || (b.there > 0) - (a.there > 0) || (a.there ? a.typical - b.typical : a.above - b.above));
 async function drawRace() {
   drawRaceForm(); const st = S.state, said = $("racesaid"), go = st.race ? "Stop the race" : "Race the engines";
-  if ($("racego").textContent !== go) { $("racego").textContent = go; raceLength(); }
+  if (D.admin && $("racego").textContent !== go) { $("racego").textContent = go; raceLength(); }
   S.race = await ask(`/api/race?law=${S.raceLaw}`); const has = st.laws.filter((l) => S.race.laws?.includes(l.id));
   if (has.length && !has.some((l) => l.id === S.raceLaw)) { S.raceLaw = has[0].id; S.race = await ask(`/api/race?law=${S.raceLaw}`); }
   if (st.race) { said.className = "said"; said.textContent = st.race.waiting ? "Saving the runs under way, so the race has the machine to itself." : `Racing for ${span(st.race.elapsed)}, at most ${span(st.race.at_most)}: ${big(st.race.rows)} races run so far.`; } else if (!said.classList.contains("wrong")) said.textContent = S.race.made ? !S.race.rows.length && S.race.error ? `The race ended before anything was timed: ${S.race.error}.` : `Last raced on ${S.race.processor}, ${new Date(S.race.made * 1000).toLocaleString()}.${S.race.error ? ` It ended early: ${S.race.error}.` : ""}` : "Not raced yet on this machine.";
@@ -177,17 +177,17 @@ function tellBuild(who) {
 }
 function drawTop() {
   const c = S.state.counts, open = (c.queued || 0) + (c.running || 0), done = c.done || 0, st = S.state;
-  $("queue").innerHTML = open || st.paused ? `<span>${big(done)} done, ${big(open)} to go${c.paused ? `, ${big(c.paused)} paused` : ""}${st.left_seconds && !st.paused ? `, about ${span(st.left_seconds)} left` : ""}</span><span class="bar"><i style="width:${100 * done / Math.max(1, done + open)}%"></i></span><button type="button" id="hold">${st.paused ? "Go on" : "Pause"}</button>` : `<span style="color:var(--soft)">${big(done)} runs kept${c.paused ? `, ${big(c.paused)} paused` : ""}, ${st.cores} cores, GSD build ${st.identity.build}</span>`;
+  $("queue").innerHTML = open || st.paused ? `<span>${big(done)} done, ${big(open)} to go${c.paused ? `, ${big(c.paused)} paused` : ""}${st.left_seconds && !st.paused ? `, about ${span(st.left_seconds)} left` : ""}</span><span class="bar"><i style="width:${100 * done / Math.max(1, done + open)}%"></i></span><button type="button" id="hold" class="keeper">${st.paused ? "Go on" : "Pause"}</button>` : `<span style="color:var(--soft)">${big(done)} runs kept${c.paused ? `, ${big(c.paused)} paused` : ""}, ${st.cores} cores, GSD build ${st.identity.build}</span>`;
   if ($("hold")) $("hold").onclick = () => ask("/api/stop", { what: st.paused ? "go" : "pause" }).then(look);
 }
 function choose(law, n) { S.law = law; if (n && cellOf(law, n)) S.n = n; else if (S.summary && !cellOf(law, S.n)) { const c = S.summary.cells.filter((x) => x.law === law).sort((a, b) => a.n - b.n)[0]; if (c) S.n = c.n; } S.picked = null; S.plotted = ""; store.set("law", S.law); drawCompare(); }
 function drawCompare() { if (!S.summary) return; drawCard(); drawMatrix(); drawCell(); }
-const view = () => { const at = location.hash.slice(1).split("=")[0]; return ["run", "engines", "study", "custom"].includes(at) ? at : "compare"; };
+const view = () => { const at = location.hash.slice(1).split("=")[0]; return ["run", "engines", "study", ...(D.admin ? ["custom"] : [])].includes(at) ? at : "compare"; };
 let looking = false;
 async function look() {
   if (looking) return; looking = true;
   try {
-    S.state = await ask("/api/state"); $("offline").hidden = true; tellBuild(S.state.identity); drawTop(); fillForm();
+    S.state = await ask("/api/state"); $("offline").hidden = true; tellBuild(S.state.identity); if (D.began !== S.state.identity.began) { if (D.began) whoAmI(); D.began = S.state.identity.began; } drawTop(); fillForm();
     const seen = [S.state.counts.done, S.state.running.length ? Math.floor(Date.now() / 5000) : 0, S.engine, S.start, S.formLaws].join(), v = view(), stale = S.seen !== seen && (!S.summary || Date.now() - (S.at || 0) > 4000 || S.asked !== S.engine + S.start);
     if (stale) { S.summary = await ask(`/api/summary?engine=${S.engine}&start=${S.start}`); S.seen = seen; S.at = Date.now(); S.asked = S.engine + S.start; }
     if (v === "compare" && (stale || !$("matrix").childElementCount)) drawCompare();
@@ -198,7 +198,7 @@ async function look() {
   } catch (w) { if (w instanceof TypeError) $("offline").hidden = false; else console.error(w); } finally { looking = false; }
 }
 function turn() { const v = view(), law = location.hash.startsWith("#law=") && byHash(location.hash.slice(5)); if (law) { S.law = law.id; choose(law.id, S.n); } for (const s of document.querySelectorAll(".view")) s.hidden = s.id !== "view-" + v; for (const a of document.querySelectorAll("nav a")) a.dataset.view === v ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); if (S.state) { if (v === "compare") drawCompare(); look(); } }
-addEventListener("hashchange", turn);
+addEventListener("hashchange", async () => { if (!(await comeIn())) turn(); });
 let sized; addEventListener("resize", () => { clearTimeout(sized); sized = setTimeout(() => { if (view() === "compare" && S.summary) drawCell(); if (O?.film) drawTimeline(O); }, 150); });
 document.addEventListener("click", (e) => {
   const t = e.target.closest("[data-measure],[data-racelaw],.matrix [data-law],[data-run],[data-only],[data-more],[data-first],[data-grow],[data-open]"); if (!t) return;
@@ -217,5 +217,5 @@ S.law = store.get("law", "d4n");
 readColours();
 big3d = new Player($("graphcanvas"), COLOURS, { zoom: true, ontick: tickOpen });
 /* it opens on the smallest size, whose seeds end first, of the law looked at last, or of degree 4 where that one has no runs */
-look().then(() => { if (S.summary && !S.summary.cells.some((c) => c.law === S.law)) S.law = "d4n"; if (S.summary) S.n = Math.min(...S.summary.cells.filter((c) => c.law === S.law).map((c) => c.n), ...(S.summary.cells.some((c) => c.law === S.law) ? [] : S.state.rungs)); turn(); });
-setInterval(() => { if (!document.hidden) look(); }, 1500);
+comeIn().then((came) => came || whoAmI()).then(look).then(() => { if (S.summary && !S.summary.cells.some((c) => c.law === S.law)) S.law = "d4n"; if (S.summary) S.n = Math.min(...S.summary.cells.filter((c) => c.law === S.law).map((c) => c.n), ...(S.summary.cells.some((c) => c.law === S.law) ? [] : S.state.rungs)); turn(); });
+let beat = 0; setInterval(() => { if (!document.hidden && (D.admin || ++beat % 2)) look(); }, 1500); /* a visitor's page asks half as often */

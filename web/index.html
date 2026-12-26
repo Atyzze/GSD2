@@ -16,12 +16,13 @@
     <a href="#run" data-view="run">Run</a>
     <a href="#engines" data-view="engines">Engines</a>
     <a href="#study" data-view="study">Optimizations</a>
-    <a href="#custom" data-view="custom">Custom Hamiltonian</a>
+    <a href="#custom" data-view="custom" class="keeper">Custom Hamiltonian</a>
   </nav>
   <div class="queue" id="queue" aria-live="polite"></div>
   <button class="quiet" id="theme" type="button" title="Switch between light and dark">Light or dark</button>
+  <button class="quiet" id="who" type="button" hidden>Sign in</button>
 </header>
-<p class="offline" id="offline" hidden>The lab does not answer. Start it with <code>uv run python run.py</code> in its folder; this page goes on by itself.</p>
+<p class="offline" id="offline" hidden>The lab does not answer.<span class="keeper"> Start it with <code>uv run python run.py</code> in its folder.</span> This page goes on by itself.</p>
 
 <main>
 <section id="view-compare" class="view">
@@ -45,7 +46,7 @@
 <section id="view-run" class="view" hidden>
   <div class="runcols">
     <div class="askside">
-    <form id="ask" class="ask" autocomplete="off">
+    <form id="ask" class="ask keeper" autocomplete="off">
       <h2>Start runs</h2>
       <fieldset><legend>Laws</legend><div id="a-laws" class="lawpick"></div>
         <details id="own"><summary>Add a setting of your own</summary>
@@ -87,18 +88,18 @@
       <h2 id="kepthead">All runs so far</h2>
       <p id="keptsaid"></p>
       <p class="hint">The floor, the level line under each run here, is the lowest energy any graph can have under its law. In the table on Compare each bar shows the types of shape that ended there; the striped part is still on its way.</p>
-      <a class="go" id="keptcsv" href="/api/export.csv" download>Save every run as CSV</a>
+      <a class="go" id="keptcsv" href="api/export.csv" download>Save every run as CSV</a>
     </section>
     </div>
     <div class="now">
       <section class="bulk" aria-labelledby="bulkhead">
         <h2 id="bulkhead">Runs by law and size</h2>
         <div class="scroll" id="bulk"></div>
-        <div class="bulkdo" id="bulkdo"></div>
-        <p class="said" id="bulksaid" role="status"></p>
+        <div class="bulkdo keeper" id="bulkdo"></div>
+        <p class="said keeper" id="bulksaid" role="status"></p>
       </section>
       <div class="nowhead"><h2>Running now</h2>
-        <label class="workers">Workers <input id="workers" type="number" min="1" max="256"></label></div>
+        <label class="workers keeper">Workers <input id="workers" type="number" min="1" max="256"></label></div>
       <ul class="states" aria-label="What the colours say">
         <li class="s-first"><b>Put first</b>: keeps its core until it ends</li>
         <li class="s-slot"><b>Taking its turn</b>: saved when its bar is full</li>
@@ -117,7 +118,7 @@
   <div class="racehead">
     <h2>Engine race</h2>
     <p>Who is first at the lowest energy? Every engine begins with the same graph and has one core to itself, until it is at the lowest energy a graph of its size can have or its time is up. Over a few seeds luck counts: a lead of less than two or three times says little.</p>
-    <div class="raceask" id="raceask"></div>
+    <div class="raceask keeper" id="raceask"></div>
     <p class="said" id="racesaid" role="status"></p>
   </div>
   <div class="racepick"><div class="pick" id="racelaws" role="group" aria-label="Law"></div></div>
@@ -128,19 +129,19 @@
 
 <section id="view-study" class="view" hidden>
   <div class="studyhead">
-    <div class="pick what" id="st-what" role="group" aria-label="Which study"><button type="button" data-what="size">Temperature by size</button><button type="button" data-what="terms">The other terms</button></div>
+    <div class="pick what keeper" id="st-what" role="group" aria-label="Which study"><button type="button" data-what="size">Temperature by size</button><button type="button" data-what="terms">The other terms</button></div>
     <div data-study="size" hidden><h2>How cold for how many nodes?</h2>
     <p>A larger graph has more ways to be disordered, so its sheets melt sooner and it has to be grown colder. The lab couples &beta; to N by one formula. This study checks it on this machine at three sizes, N = 64, 256 and 1,024: is a little warmer or colder sooner, and does cooling on the way beat one temperature? Last it measures where sheets of each size melt. Degree 4, the control's energy.</p></div>
     <div data-study="terms"><h2>Which setting makes a torus or Klein bottle soonest, and where does it stop working?</h2>
     <p>Degree 4 only, from the empty and from a random start. The final state is a perfect sheet: every node with four links, every link in two squares, closed as tori and Klein bottles. Only ratios count: doubling square, overlap and anchor is the same as halving the temperature.</p></div>
-    <div class="line"><button class="go" id="st-go" type="button">Start the study</button>
+    <div class="line keeper"><button class="go" id="st-go" type="button">Start the study</button>
       <label>Depth <select id="st-depth"></select></label>
       <label data-study="terms">Sizes <select id="st-sizes"><option value="64,256">N = 64 and 256</option><option value="64">N = 64 only</option></select></label>
       <label>Cores <input id="st-cores" type="number" min="1" max="256"></label>
       <button class="quiet" id="st-forget" type="button" hidden>Start over</button></div>
     <p class="said" id="st-said" role="status"></p>
     <ol class="steps" id="st-steps"></ol>
-    <div id="st-failed"></div>
+    <div id="st-failed" class="keeper"></div>
   </div>
   <div data-study="size" hidden>
   <div class="racepick"><div class="pick" id="sz-by" role="group" aria-label="What is counted"></div></div>
@@ -183,6 +184,13 @@
 </section>
 </main>
 <div id="tip" role="tooltip" hidden></div>
+<dialog id="doorbox" aria-labelledby="doorhead">
+  <h2 id="doorhead">Sign in</h2>
+  <p>Everyone may look. Only who runs this lab can change it: with the link in <code>data/admin-link</code> on its machine, which every start writes anew, or with the passphrase, if there is one.</p>
+  <form id="doorform" autocomplete="off"><label>Passphrase <input id="doorphrase" type="password" autocomplete="current-password" required></label><button class="go small" id="doorgo">Sign in</button></form>
+  <p class="said wrong" id="doorsaid" role="status"></p>
+  <button type="button" id="doorclose">Close</button>
+</dialog>
 <dialog id="graphbox" aria-labelledby="graphsaid">
   <div class="graphbar"><div><p id="graphsaid"></p><p id="graphnow" aria-live="polite"></p><div id="g-wait" role="progressbar" aria-label="How far it is to its next slot" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div></div><div class="acts"><button type="button" class="go small" id="g-first" hidden>Run this seed first</button><button type="button" id="graphclose">Close</button></div></div>
   <div class="stage"><canvas id="graphcanvas" aria-label="The graph in three dimensions. Drag to turn it, scroll to come nearer."></canvas><div id="g-reads"></div></div>
@@ -200,6 +208,7 @@
 <script src="study.js"></script>
 <script src="custom.js"></script>
 <script src="bulk.js"></script>
+<script src="door.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

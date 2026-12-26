@@ -13,11 +13,15 @@ const hue = (id) => SLOTS[id] || "var(--own)";
 const store = { get(k, d) { try { return localStorage.getItem("gsdlab-" + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem("gsdlab-" + k, v); } catch { /* a private window */ } } };
 const S = { state: null, summary: null, race: null, law: "d4n", n: 64, engine: "auto", start: "empty", measure: "floor", seen: "", curves: null, form: false, raceLaw: "d4n", picked: null };
 
+/* the token of who may change the lab, kept by this browser; read each time, so that every tab has the newest */
+const keyRing = { held: "", key() { return store.get("admin", "") || this.held; }, keep(key) { this.held = key; store.set("admin", key); }, drop(key) { if (this.held === key) this.held = ""; if (store.get("admin", "") === key) store.set("admin", ""); } };
+/* the lab's own address, whatever path a site has put the page under */
+const here = (path) => path.replace(/^\/+/, "");
 async function ask(path, body) {
-  const given = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
-  const answer = await fetch(path, given);
-  const found = await answer.json();
-  if (!answer.ok) throw new Error(found.error || answer.statusText);
+  const key = keyRing.key(), headers = key ? { "X-GSD-Admin": key } : {}, given = body === undefined ? { headers } : { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const answer = await fetch(here(path), given); let found;
+  try { found = await answer.json(); } catch { throw new TypeError("the lab does not answer"); } /* what stands before it did, or nothing */
+  if (!answer.ok) { if (answer.status === 403 && path !== "/api/enter" && D.admin) whoAmI("This browser is signed in no more: the lab has been started again."); throw Object.assign(new Error(found.error || answer.statusText), { code: answer.status }); }
   return found;
 }
 

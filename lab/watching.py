@@ -114,7 +114,7 @@ class Watching:
         with self.lock:
             one = next((one for one in self.workers.values() if one["run"] == run), None)
             goes = one["goes"] if one else None
-            if row["status"] in ("running", "queued"):
+            if row["status"] == "running":
                 self.watch_file(run).touch()
                 self.watches[run] = time.time()
         ahead, slot = self._line(row) if row["status"] == "queued" else (None, None)
