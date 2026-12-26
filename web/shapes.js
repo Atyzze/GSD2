@@ -1,19 +1,22 @@
 "use strict";
-/* One colour for each type of shape, the same everywhere. */
-const OPEN = "no shape yet";
-const kindOf = (name) => {
-  if (!name || name === OPEN || name === "above the floor" || name === "still going") return 0;
-  if (/pinched|no closed sheet/.test(name)) return 4;
-  if (/tangle/.test(name)) return /one-sided/.test(name) ? 6 : 4;
-  if (/ladder|sheet or tube|sheets or tubes/.test(name)) return 5;
-  if (/cube/.test(name)) return 3;
-  const torus = /tor(us|i)\b/.test(name), klein = /Klein/.test(name), one = /one-sided/.test(name), two = /two-sided/.test(name), many = /^\d+[ \u00d7]| \+ /.test(name);
-  if ((torus && klein) || (one && two)) return 4;
-  if (klein || one) return many ? 6 : 2;
-  if (torus || two) return many ? 3 : 1;
-  return 5;
-};
-const kindHue = (name) => `var(--k${kindOf(name)})`;
+/* What a graph is, in the classes and the colours of GSD's law card (ENDS in web/card/law_badge.js): one surface that has a name, another closed sheet, several of them apart, or no closed sheet.
+   The card has none for a graph that is not done; those are pale here. tools/check_outcomes.py holds the two against each other. */
+const OPEN = "no shape yet", CLASSES = ["open", "torus", "Klein bottle", "sphere", "projective plane", "other", "apart", "none", "tube", "one-sided", "two-sided"], CLASS_SAID = { other: "other closed sheet", apart: "several sheets", none: "no closed sheet" };
+function classOf(name) {
+  if (!name || name === OPEN || name === "above the floor" || name === "still going") return "open";
+  const whole = name.replaceAll("torn ", ""); if (["torus", "Klein bottle", "sphere", "projective plane"].includes(whole)) return whole;
+  if (/tangle/.test(whole)) return /one-sided/.test(whole) ? "one-sided" : "two-sided";
+  if (/sheets? or tubes?/.test(whole)) return "tube";
+  if (/^\d+ (tori|Klein bottles|spheres|projective planes|cubes|(one|two)-sided surfaces|\u03c7 = .*)$| \+ |^cubes$/.test(whole)) return "apart";
+  return /^\u03c7 = \S+, \S+$|^(one|two)-sided surface$/.test(whole) ? "other" : "none";
+}
+const kindOf = (name) => CLASSES.indexOf(classOf(name)), kindHue = (name) => `var(--s${kindOf(name)})`;
+/* the ends of many runs by their class, in the card's order; a class that holds one name only goes by that name */
+function byClass(ends) {
+  const held = new Map(); for (const [end, runs] of ends) { const c = end === "still going" ? end : classOf(end); if (!held.has(c)) held.set(c, []); held.get(c).push([end, runs]); }
+  const place = (c) => (c === "still going" ? 99 : c === "open" ? 98 : CLASSES.indexOf(c));
+  return [...held].map(([c, of]) => ({ class: c, name: of[0][0], said: of.length > 1 && CLASS_SAID[c] || label(of[0][0]), runs: of.reduce((k, [, runs]) => k + runs, 0) })).sort((x, y) => place(x.class) - place(y.class));
+}
 const label = (name) => (name === "floor, no closed sheet" ? "pinched sheet" : name === "settled, no closed sheet" ? "settled, no sheet" : (name || OPEN).replace(/^(\u03c7 = \S+), (\S+)$/, "$2 surface, $1"));
 
 const MEANS = { "sheet or tube": "Two-sided, and it has not closed round on itself yet.", "one-sided tangle": "One-sided, but its Euler number fits no flat shape yet.", "two-sided tangle": "Two-sided, but its Euler number fits no flat shape yet.", "torn torus": "A torus once its last holes are closed, if nothing else changes.", "torn Klein bottle": "A Klein bottle once its last holes are closed, if nothing else changes.", [OPEN]: "Less than half of its nodes are right so far.", "pinched sheet": "Closed pieces that touch in single links, so not one surface." };
@@ -22,6 +25,11 @@ const MEANS = { "sheet or tube": "Two-sided, and it has not closed round on itse
 const COLOURS = { ink: [0, 0, 0], rest: [0, 0, 0], bad: [0, 0, 0], back: [0, 0, 0], kinds: [], of: (name) => COLOURS.kinds[kindOf(name)] };
 function readColours() {
   const style = getComputedStyle(document.documentElement), rgb = (name) => { const h = style.getPropertyValue(name).trim().replace("#", ""); return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)); };
-  Object.assign(COLOURS, { ink: rgb("--ink"), rest: rgb("--rest"), bad: rgb("--bad"), back: rgb("--sunk"), kinds: [0, 1, 2, 3, 4, 5, 6].map((k) => rgb("--k" + k)) });
+  Object.assign(COLOURS, { ink: rgb("--ink"), rest: rgb("--rest"), bad: rgb("--bad"), back: rgb("--sunk"), kinds: CLASSES.map((_, k) => rgb("--s" + k)) });
   for (const p of players) p.changed = true;
 }
+
+/* an energy above the lowest, as a height over the level line, on a log scale: the highest is `top`, the least one step of the energy, 1 in the whole graph. No log scale reaches the lowest energy itself, so the line lies a little under that step, and only what is there touches it. */
+const UNDER = 0.13, THERE = 1e-5; /* the share of the height that lies under the last step; a node, less than what the curves are rounded to */
+const heightOf = (above, n, top, high) => (above < THERE ? 0 : high * (UNDER + (1 - UNDER) * Math.min(1, Math.log(Math.max(1, above * n)) / Math.log(Math.max(10, top * n)))));
+const decadesOf = (n, top) => { const out = []; for (let p = Math.ceil(-Math.log10(n)); 10 ** p <= top; p++) out.push(+(10 ** p).toPrecision(1)); return out; };
