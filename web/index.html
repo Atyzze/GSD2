@@ -26,14 +26,7 @@
 <main>
 <section id="view-compare" class="view">
   <div class="bench">
-    <div class="dialside">
-      <div id="lawcard" class="lawcard"></div>
-      <div class="dial" id="dial">
-        <svg id="dialring" viewBox="0 0 400 400" role="radiogroup" aria-label="Target degree"></svg>
-        <canvas id="shape" aria-label="A run of the chosen law, replayed in three dimensions"></canvas>
-      </div>
-      <p class="shapesaid" id="shapesaid"></p>
-    </div>
+    <div id="lawcard" class="lawcard"></div>
     <div class="matrixside">
       <div class="matrixhead">
         <div class="pick" role="group" aria-label="What the table shows" id="measures"></div>
@@ -51,6 +44,7 @@
 
 <section id="view-run" class="view" hidden>
   <div class="runcols">
+    <div class="askside">
     <form id="ask" class="ask" autocomplete="off">
       <h2>Start runs</h2>
       <fieldset><legend>Laws</legend><div id="a-laws" class="lawpick"></div>
@@ -89,10 +83,22 @@
       <button class="go" id="a-go">Start</button>
       <p class="said" id="a-said" role="status"></p>
     </form>
+    <section class="ask keptbox" aria-labelledby="kepthead">
+      <h2 id="kepthead">All runs so far</h2>
+      <p id="keptsaid"></p>
+      <p class="hint">The floor, the level line under each run here, is the lowest energy any graph can have under its law. In the table on Compare each bar shows the types of shape that ended there; the striped part is still on its way.</p>
+      <a class="go" id="keptcsv" href="/api/export.csv" download>Save every run as CSV</a>
+    </section>
+    </div>
     <div class="now">
       <div class="nowhead"><h2>Running now</h2>
         <label class="workers">Workers <input id="workers" type="number" min="1" max="256"></label></div>
-      <p class="hint slothint">The bar under a run fills up in its slot of one minute. When it is full, the run is saved and the next in line takes its place.</p>
+      <ul class="states" aria-label="What the colours say">
+        <li class="s-first"><b>Put first</b>: keeps its core until it ends</li>
+        <li class="s-slot"><b>Taking its turn</b>: saved when its bar is full</li>
+        <li class="s-lowest"><b>At the lowest energy</b>: about to end</li>
+        <li class="s-leaving"><b>Being saved</b>: makes room</li>
+      </ul>
       <div id="running"></div>
       <h2>Asked for</h2>
       <div id="batches"></div>
