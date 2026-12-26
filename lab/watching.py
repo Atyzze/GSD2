@@ -9,6 +9,8 @@ from .store import unpacked
 
 WATCHED_FOR = 6.0  # seconds after the page last asked to see a run live
 LOOKS = ("looks", "share", "pieces", "words")
+SLOT = 60.0
+SLOTS_AT_THE_LOWEST = 3
 
 
 class Watching:
@@ -52,6 +54,9 @@ class Watching:
         """Does the run of this worker stand at the lowest energy of its law, as far as it told?"""
         above = (one["goes"] or {}).get("above")
         return above is not None and above <= 1e-9
+
+    def _slot(self, one: dict) -> float | None:
+        return None if one["job"]["first"] else SLOT * (SLOTS_AT_THE_LOWEST if self._there(one) else 1)
 
     def _make_room(self, count: int) -> None:
         """Saves as many running runs as those that go first need, the ones longest in their slot before others, and those at the lowest energy last."""

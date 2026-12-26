@@ -26,8 +26,6 @@ SEEDS_AT_MOST, RUNS_AT_MOST = 10_000, 200_000
 SEEDS_A_ROUND = 10
 SEEDS_AT_FIRST = 100  # of every law at every size, asked for by itself in a new folder
 NOT_THERE = {"above the floor", "closed ladders", "ladders and cubes"}
-SLOT = 60.0
-SLOTS_AT_THE_LOWEST = 3
 
 
 def processor() -> str:
@@ -352,9 +350,6 @@ class Lab(Watching):
                     self._stop_run(one["run"], "turn")
                 else:
                     self._stay(one, least["count"] > 0)
-
-    def _slot(self, one: dict) -> float | None:
-        return None if one["job"]["first"] else SLOT * (SLOTS_AT_THE_LOWEST if self._there(one) else 1)
 
     def _stay(self, one: dict, others_wait: bool) -> None:
         one["began"] = time.time()
