@@ -76,8 +76,8 @@ class Lab(Watching):
         self.identity = {"build": int((GSD / "BUILD_NUMBER").read_text().strip()), "lab": BUILD}
         if self.store.get("begun") is None and not self.store.ask("SELECT id FROM batches LIMIT 1"):  # a new folder: nothing in it, and the whole dial to compute
             control = next(law for law in laws.BUILT_IN if law.get("control"))  # at beta 4 a sheet of 1,024 nodes melts, so the control is not asked for there; the law that follows N is
-            self.ask_for({"laws": [control["id"]], "sizes": [n for n in laws.RUNGS if laws.melting(n) < control["beta"]], "first_seed": 0, "seeds": SEEDS_AT_FIRST})
             self.ask_for({"laws": [law["id"] for law in laws.BUILT_IN if law is not control], "sizes": laws.RUNGS, "first_seed": 0, "seeds": SEEDS_AT_FIRST})
+            self.ask_for({"laws": [control["id"]], "sizes": [n for n in laws.RUNGS if laws.melting(n) < control["beta"]], "first_seed": 0, "seeds": SEEDS_AT_FIRST})  # last, for the queue takes the newest first
             self.store.put("begun", time.time())
             self.store.put("by_size", time.time())
         elif self.store.get("by_size") is None:  # a folder from before build 5: the new law joins the queue, which waits for a press as always

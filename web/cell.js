@@ -157,7 +157,7 @@ async function loadOpen(mine) {
   $("graphbox").style.setProperty("--hue", kindHue(run.result ? run.result.end : run.goes?.looks)); tellOpen(mine);
   if (film?.frames.length) { mine.film = film; big3d.show(mine.id, film, { k: law.k }); if (mine.mode === "live") big3d.goLive(true); if (film.frames.length !== before) drawTimeline(mine); }
 }
-const STOPPED = { ceiling: "at its sweep limit", frozen: "at rest", completed: "settled, still moving", "on the floor": "flickering off the lowest and back", mean_degree_cap: "too dense", "out of time": "out of time" };
+const STOPPED = { ceiling: "at its sweep limit", frozen: "at rest", completed: "settled, still moving", "on the floor": "at the lowest energy", mean_degree_cap: "too dense", "out of time": "out of time" };
 function tellOpen(mine, l) {
   const { run, law } = mine, r = run.result, g = l?.goes || run.goes, status = l?.status || run.status, first = l ? l.first : run.first > 0;
   $("graphsaid").textContent = `${law.name}, N = ${big(run.n)}, seed ${run.seed}: ${r ? label(r.end) : g?.looks && g.looks !== OPEN ? `now ${label(g.looks)}` : OPEN}`;
@@ -179,7 +179,7 @@ async function follow(mine) {
     try {
       if (mine.run && mine.run.status !== "done") {
         const l = await ask(`/api/live?id=${mine.id}`); if (O !== mine) return;
-        if (l.status === "done") { setMode("replay"); await loadOpen(mine); S.seen = ""; look(); continue; }
+        if (l.status === "done") { await loadOpen(mine); if (O !== mine) return; setMode("replay", mine.mode === "live"); S.seen = ""; look(); continue; }
         mine.run.status = l.status; mine.run.first = l.first ? 1 : 0; if (l.goes) mine.run.goes = l.goes; tellOpen(mine, l);
         if (live && l.now) big3d.now(l.now.links, l.now.sweeps, l.goes?.looks === OPEN ? "" : l.goes?.looks, l.goes?.share);
       }
@@ -188,7 +188,8 @@ async function follow(mine) {
     await new Promise((go) => setTimeout(go, live ? 330 : mine.run?.status === "done" ? 4000 : 1500));
   }
 }
-function setMode(mode) { if (!O) return; O.mode = mode; for (const b of $("g-mode").children) b.setAttribute("aria-pressed", b.dataset.mode === mode); if (big3d.film) big3d.goLive(mode === "live"); $("g-play").disabled = mode === "live"; }
+/* landed: it was watched live and has ended, so its last graph stays and relaxes before the film begins */
+function setMode(mode, landed = false) { if (!O) return; O.mode = mode; for (const b of $("g-mode").children) b.setAttribute("aria-pressed", b.dataset.mode === mode); if (big3d.film) { if (landed) big3d.land(); else big3d.goLive(mode === "live"); } $("g-play").disabled = mode === "live"; }
 
 function drawTimeline(mine) {
   const svg = $("timeline"), W = Math.max(300, svg.clientWidth), H = 88, B = 30, fr = mine.film.frames, last = fr.length - 1, x = (i) => 8 + (W - 16) * i / Math.max(1, last), above = fr.map((f) => f.e - (mine.floor ?? 0)), at = fr.findIndex((f) => f.s >= 30), top = Math.max(0.05, (above[at < 0 ? 0 : at]) * 1.15), y = (v) => Math.max(4, H - B - (H - B - 6) * v / top);

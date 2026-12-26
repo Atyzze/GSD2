@@ -495,7 +495,7 @@ class Study:
         return dict(self.asked)
 
     def forget(self) -> dict:
-        """Everything it found, thrown away."""
+        """Everything found, thrown away: that of both studies, which share their trials."""
         with self.lock:
             if self.asked["on"] or self.hands:
                 raise ValueError("pause the study first")

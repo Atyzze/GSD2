@@ -38,7 +38,7 @@ function drawStudyHead(st) {
     $("st-depth").onchange = (e) => sendStudy({ depth: e.target.value });
     $("st-sizes").onchange = (e) => sendStudy({ sizes: e.target.value.split(",").map(Number) });
     $("st-cores").onchange = (e) => sendStudy({ cores: +e.target.value });
-    $("st-forget").onclick = async (e) => { const b = e.target; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Throw all its results away?"; setTimeout(() => { delete b.dataset.sure; b.textContent = "Start over"; }, 4000); return; } try { await ask("/api/study/forget", {}); } catch (w) { $("st-said").textContent = w.message; } T.told = null; drawStudy(); };
+    $("st-forget").onclick = async (e) => { const b = e.target; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Throw away the results of both studies?"; setTimeout(() => { delete b.dataset.sure; b.textContent = "Start over"; }, 4000); return; } try { await ask("/api/study/forget", {}); } catch (w) { $("st-said").textContent = w.message; } T.told = null; drawStudy(); };
   }
   for (const b of document.querySelectorAll("#st-what button")) b.setAttribute("aria-pressed", b.dataset.what === st.what);
   for (const d of document.querySelectorAll("#view-study [data-study]")) d.hidden = d.dataset.study !== st.what;
