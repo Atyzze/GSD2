@@ -8,10 +8,14 @@ import json
 import multiprocessing as mp
 import os
 import queue
+import shutil
 import signal
 import statistics
+import subprocess
+import sys
 import threading
 import time
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from time import perf_counter
@@ -20,7 +24,7 @@ from urllib.parse import parse_qs, urlsplit
 from . import BUILD, DATA, GSD, NAME, ROOT, bench, laws, leaning, worker
 from . import runner as run_path
 from .study import Study
-from .store import Store, unpacked
+from .store import OPEN, Store, unpacked
 from .watching import Watching
 
 SEEDS_AT_MOST, RUNS_AT_MOST = 10_000, 200_000
@@ -81,8 +85,8 @@ class Lab(Watching):
         self.store.do(f"UPDATE runs SET status='cancelled' WHERE status='queued' AND law IN ({marks})", *laws.RETIRED)  # what still waits of a law that has gone waits no longer; what has ended stays, and is in the CSV
         self.engines = run_path.engines_here()
         self.identity = {"build": int((GSD / "BUILD_NUMBER").read_text().strip()), "lab": BUILD}
-        if self.store.get("begun") is None and not self.store.ask("SELECT id FROM batches LIMIT 1"):  # a new folder: nothing in it, and the whole dial to compute
-            self.ask_for({"laws": [law["id"] for law in laws.BUILT_IN], "sizes": laws.RUNGS, "first_seed": 0, "seeds": SEEDS_AT_FIRST})
+        if self.store.get("begun") is None and not self.store.ask("SELECT id FROM batches LIMIT 1"):  # a new folder: nothing in it, and degree 4 to compute
+            self.ask_for({"laws": [law["id"] for law in laws.BUILT_IN if law.get("at_first")], "sizes": laws.RUNGS, "first_seed": 0, "seeds": SEEDS_AT_FIRST})
             self.store.put("begun", time.time())
             self.store.put("by_size", time.time())
         elif self.store.get("by_size") is None:  # a folder from before build 5: the new law joins the queue, which waits for a press as always
@@ -212,12 +216,55 @@ class Lab(Watching):
             if what == "go":
                 self._go_on()
                 return {"paused": False}
-            where, values = {"all": ("1=1", ()), "batch": ("batch=?", (int(given.get("id") or 0),)), "run": ("id=?", (int(given.get("id") or 0),))}[what]
-            let_go = self.store.do(f"UPDATE runs SET status='cancelled' WHERE status='queued' AND {where}", *values)
-            for row in self.store.ask(f"SELECT id FROM runs WHERE status='running' AND {where}", *values):
-                self._stop_run(row["id"], "cancelled")
-                let_go += 1
-            return {"let_go": let_go}
+            return {"let_go": self.line({"do": "stop", **({"all": True} if what == "all" else {what: given.get("id")})})["runs"]}
+
+    @staticmethod
+    def _chosen(given: dict) -> tuple[str, tuple]:
+        """Which runs are meant: `cells`, every run of a law at a size, whatever its start and engine; those of a `batch`; one `run`; or `all`."""
+        if "cells" in given:
+            cells = [(str(law), int(n)) for law, n in given["cells"]]
+            if not cells:
+                raise ValueError("choose at least one law and size")
+            return f"(law, n) IN (VALUES {', '.join('(?, ?)' for _cell in cells)})", tuple(value for cell in cells for value in cell)
+        for key, column in (("batch", "batch"), ("run", "id")):
+            if key in given:
+                return f"{column}=?", (int(given[key] or 0),)
+        if given.get("all") is True:
+            return "1=1", ()
+        raise ValueError("say which runs")
+
+    def line(self, given: dict) -> dict:
+        """do: 'pause' sets the runs chosen aside, each at its move, until they are let go on; 'go' puts those back in line; 'stop' lets go of them for good. Those that have ended stay as they are."""
+        do, (where, values) = str(given.get("do")), self._chosen(given)
+        if do not in ("pause", "go", "stop"):
+            raise ValueError("runs can be paused, let go on or stopped")
+        with self.lock:
+            under_way = [row["id"] for row in self.store.ask(f"SELECT id FROM runs WHERE status='running' AND {where}", *values)]
+            if do == "go":
+                moved = self.store.do(f"UPDATE runs SET status='queued' WHERE status='paused' AND {where}", *values)
+                for run in under_way:
+                    if self.stopping.get(run) == "paused":
+                        self.stopping[run] = "queued"
+                        moved += 1
+            else:
+                then = "paused" if do == "pause" else "cancelled"
+                moved = self.store.do(f"UPDATE runs SET status='{then}', first=0 WHERE status IN {"('queued')" if do == "pause" else "('queued', 'paused')"} AND {where}", *values)
+                for run in under_way:
+                    if self.stopping.get(run) not in ("cancelled", then):
+                        self.store.do("UPDATE runs SET first=0 WHERE id=?", run)
+                        self._stop_run(run, then)
+                        moved += 1
+            self.others, self.kept = (None, 0.0, []), (0.0, {})
+        return {"runs": moved}
+
+    def look_at_line(self, given: dict) -> dict:
+        """What stopping the runs of these cells would cost: ?cells=d6:64,d6:256."""
+        where, values = self._chosen({"cells": [cell.rsplit(":", 1) for cell in given.get("cells", "").split(",") if cell]})
+        with self.lock:
+            [found] = self.store.ask(f"SELECT COUNT(*) AS runs, COALESCE(SUM(status='running' OR goes IS NOT NULL), 0) AS begun, COALESCE(SUM(had), 0) AS seconds FROM runs WHERE status IN {OPEN} AND {where}", *values)
+            now = {row["id"] for row in self.store.ask(f"SELECT id FROM runs WHERE status='running' AND {where}", *values)}
+            found["seconds"] = round(found["seconds"] + sum(self._time_of(one) - one["had"] for one in self.workers.values() if one["run"] in now), 1)
+        return found
 
     def _go_on(self) -> None:
         if self.paused:
@@ -226,7 +273,8 @@ class Lab(Watching):
 
     def _stop_run(self, run: int | None, then: str) -> None:
         if run is not None:
-            self.stopping[run] = then
+            if then not in ("queued", "turn") or self.stopping.get(run) not in ("paused", "cancelled"):  # what was asked by hand of a run that is still being saved holds
+                self.stopping[run] = then
             self.stop_file(run).touch()
 
     def stop_file(self, run: int) -> Path:
@@ -302,7 +350,8 @@ class Lab(Watching):
         for number, one in list(self.workers.items()):
             if not one["process"].is_alive():
                 if one["run"] is not None and self.leaving:  # goes on from its last saved state at the next start
-                    self.store.do("UPDATE runs SET status='queued', began=NULL WHERE id=?", one["run"])
+                    then = self.stopping.get(one["run"])
+                    self.store.do("UPDATE runs SET status=?, began=NULL WHERE id=?", then if then in ("paused", "cancelled") else "queued", one["run"])
                 elif one["run"] is not None:
                     self.store.do("UPDATE runs SET status='failed', ended=?, error=? WHERE id=?", time.time(), f"its worker ended with code {one['process'].exitcode}", one["run"])
                 del self.workers[number]
@@ -438,8 +487,8 @@ class Lab(Watching):
     # ---- what the page asks
 
     def state(self) -> dict:
-        counts = {row["status"]: row["count"] for row in self.store.ask("SELECT status, COUNT(*) AS count FROM runs GROUP BY status")}
         with self.lock:
+            counts, cells = self._by_cell()
             running = []
             for number, one in sorted(((number, one) for number, one in self.workers.items() if one["run"] is not None), key=lambda each: (-each[1]["job"]["first"], each[0])):  # those put first on top, the last of them before the others, as in the line
                 running.append({"worker": number, **{key: one["job"][key] for key in ("id", "law", "n", "seed", "start", "engine", "sweeps", "seconds", "until", "turns", "first")}, "elapsed": round(time.time() - one["began"], 1), "total": round(self._time_of(one), 1),
@@ -448,12 +497,26 @@ class Lab(Watching):
             if self.racing is not None or self.race_wanted is not None:
                 race = {"waiting": self.racing is None, "rows": len(self.racing["rows"]) if self.racing else 0, "asked": self.racing["asked"] if self.racing else None, "at_most": self.racing["at_most"] if self.racing else None, "elapsed": round(time.time() - self.racing["began"], 1) if self.racing else 0}
         batches = []
-        for row in self.store.ask("SELECT b.id, b.made, b.asked, b.note, COUNT(r.id) AS runs, SUM(r.status='done') AS done, SUM(r.status='queued') AS queued, SUM(r.status='running') AS running, SUM(r.status='failed') AS failed, "
+        for row in self.store.ask("SELECT b.id, b.made, b.asked, b.note, COUNT(r.id) AS runs, SUM(r.status='done') AS done, SUM(r.status='queued') AS queued, SUM(r.status='running') AS running, SUM(r.status='paused') AS paused, SUM(r.status='failed') AS failed, "
                                   "SUM(r.status='cancelled') AS cancelled FROM batches b JOIN runs r ON r.batch=b.id GROUP BY b.id ORDER BY b.id DESC LIMIT 40"):
             batches.append(dict(row, asked=json.loads(row["asked"])))
-        return {"identity": self.identity, "processor": self.processor, "cores": self.cores, "threads": self.threads, "workers": {"wanted": self.wanted, "live": live}, "paused": self.paused, "counts": counts, "kept": self._kept(), "running": running,
+        return {"identity": self.identity, "processor": self.processor, "cores": self.cores, "threads": self.threads, "workers": {"wanted": self.wanted, "live": live}, "paused": self.paused, "counts": counts, "line": cells, "kept": self._kept(), "running": running,
                 "batches": batches, "race": race, "study": {"on": self.study.asked["on"], "takes": self.study.takes(), "stage": self.study.note.get("stage")}, "left_seconds": self._left(), "laws": [self.told_of(law) for law in self.laws()],
                 "engines": self.engines, "rungs": list(laws.RUNGS), "starts": list(run_path.STARTS), "at": time.time()}
+
+    def _by_cell(self) -> tuple[dict, list[dict]]:
+        """How many runs there are of each status, in all and of each law at each size. One that is being saved to be paused counts as paused already, and one that is let go of no more."""
+        counts, cells = {}, {}
+        for row in self.store.ask("SELECT law, n, status, COUNT(*) AS count FROM runs GROUP BY law, n, status"):
+            counts[row["status"]] = counts.get(row["status"], 0) + row["count"]
+            cells.setdefault((row["law"], row["n"]), {"law": row["law"], "n": row["n"], "queued": 0, "running": 0, "paused": 0, "done": 0})[row["status"]] = row["count"]
+        for one in self.workers.values():
+            then = self.stopping.get(one["run"])
+            if then in ("paused", "cancelled"):
+                cell = cells[one["job"]["law"], one["job"]["n"]]
+                cell["running"] -= 1
+                cell[then] = cell.get(then, 0) + 1
+        return counts, list(cells.values())
 
     @staticmethod
     def _time_of(one: dict) -> float:
@@ -466,7 +529,7 @@ class Lab(Watching):
         if perf_counter() >= until:
             asked = perf_counter()
             [held] = self.store.ask("SELECT COALESCE(SUM(status='done'), 0) AS ended, COALESCE(SUM(status<>'done'), 0) AS begun, COALESCE(SUM(CASE WHEN status='done' THEN json_extract(result, '$.cpu_run') + COALESCE(json_extract(result, '$.cpu_probes'), 0) "
-                                    "ELSE json_extract(goes, '$.cpu') END), 0) AS seconds FROM runs WHERE status='done' OR status IN ('queued', 'running') AND goes IS NOT NULL")
+                                    "ELSE json_extract(goes, '$.cpu') END), 0) AS seconds FROM runs WHERE status='done' OR status IN ('queued', 'running', 'paused') AND goes IS NOT NULL")
             self.kept = (perf_counter() + KEPT_HOLDS + 20 * (perf_counter() - asked), held)
         return held
 
@@ -493,7 +556,7 @@ class Lab(Watching):
             live = {one["run"]: one["goes"] for one in self.workers.values() if one["run"] is not None and one["goes"]}
         best: dict = {}
         where, values = ("", ()) if law is None else (" AND law=? AND n=?", (law, n))
-        for row in self.store.ask(f"SELECT id, law, n, seed, sweeps, seconds, until, status, first, result, goes{', curve' if curves else ''} FROM runs WHERE status IN ('done', 'queued', 'running') AND engine=? AND start=?{where}", engine, start, *values):
+        for row in self.store.ask(f"SELECT id, law, n, seed, sweeps, seconds, until, status, first, result, goes{', curve' if curves else ''} FROM runs WHERE status IN ('done', 'queued', 'running', 'paused') AND engine=? AND start=?{where}", engine, start, *values):
             row["result"] = json.loads(row["result"]) if row["result"] else None
             row["goes"] = live.get(row["id"]) or (json.loads(row["goes"]) if row["goes"] else None)
             whole = row["status"] == "done" and not row["sweeps"] and not row["seconds"]
@@ -506,8 +569,9 @@ class Lab(Watching):
     def summary(self, engine: str, start: str) -> dict:
         cells: dict = {}
         for row in self.seeds_of(engine, start):
-            cell = cells.setdefault((row["law"], row["n"]), {"law": row["law"], "n": row["n"], "runs": [], "going": [], "asked": 0})
+            cell = cells.setdefault((row["law"], row["n"]), {"law": row["law"], "n": row["n"], "runs": [], "going": [], "asked": 0, "paused": 0})
             cell["asked"] += 1
+            cell["paused"] += row["status"] == "paused"
             if row["result"] is not None:
                 cell["runs"].append((row, row["result"]))
             elif row["goes"] is not None:
@@ -536,9 +600,9 @@ class Lab(Watching):
         bent = [result["curvature"] for result in results if result.get("curvature") is not None]
         cubes = [result["cubes"]["cubes_a_node"] for result in results if result.get("cubes")]
         there = [result for result in results if result["reached"]]
-        return {"law": cell["law"], "n": n, "asked": cell["asked"], "runs": len(results), "going": len(going), "reached": len(there), "ends": order,
+        return {"law": cell["law"], "n": n, "asked": cell["asked"], "paused": cell["paused"], "going_paused": sum(row["status"] == "paused" for row, _goes in cell["going"]), "runs": len(results), "going": len(going), "reached": len(there), "ends": order,
                 "points": [{"id": row["id"], "seed": row["seed"], "above": None if result["above"] is None else round(result["above"] / n, 5), "end": result["end"], "cpu": result["cpu_run"], "sweeps": result["sweeps"]} for row, result in cell["runs"]]
-                + [{"id": row["id"], "seed": row["seed"], "above": None if goes["above"] is None else round(goes["above"], 5), "end": "still going", "cpu": goes["cpu"], "sweeps": goes["sweeps"], "going": True, "looks": goes.get("looks", leaning.OPEN), "share": goes.get("share", 0), "running": row["status"] == "running", "first": row["first"] > 0} for row, goes in cell["going"]],
+                + [{"id": row["id"], "seed": row["seed"], "above": None if goes["above"] is None else round(goes["above"], 5), "end": "still going", "cpu": goes["cpu"], "sweeps": goes["sweeps"], "going": True, "looks": goes.get("looks", leaning.OPEN), "share": goes.get("share", 0), "running": row["status"] == "running", "paused": row["status"] == "paused", "first": row["first"] > 0} for row, goes in cell["going"]],
                 "above_middle": middle([*(result["above"] / n for result in results if result["above"] is not None), *(goes["above"] for goes in going)], 5),
                 "cpu_middle": middle([*(result["cpu_run"] for result in results), *(goes["cpu"] for goes in going)], 2), "cpu_floor_middle": middle([result["cpu_run"] for result in there], 2),
                 "cpu_total": round(sum(result["cpu_run"] + result["cpu_probes"] for result in results) + sum(goes["cpu"] for goes in going), 1), "sweeps_middle": middle([one["sweeps"] for one in (*results, *going)], 0),
@@ -574,7 +638,7 @@ class Lab(Watching):
         sheet.writerow(["run", "law", "formula", "beta", "n", "seed", "start", "engine", "sweep_limit", "sweeps", "stopped_because", "reached_floor", "end", "energy_a_node", "floor_a_node", "above_floor", "mean_degree", "share_at_target_degree", "pieces", "changes",
                         "cpu_seconds", "probe_seconds", *[f"{probe}{part}" for probe in run_path.PROBES for part in ("", "_refusal")], "curvature", "cubes_a_node", "lab_build"])
         held = {law["id"]: law for law in self.laws(every=True)}
-        for row in self.store.ask("SELECT id, law, n, seed, start, engine, sweeps, result, goes FROM runs WHERE status='done' OR status IN ('queued', 'running') AND goes IS NOT NULL ORDER BY law, n, seed, id"):
+        for row in self.store.ask("SELECT id, law, n, seed, start, engine, sweeps, result, goes FROM runs WHERE status='done' OR status IN ('queued', 'running', 'paused') AND goes IS NOT NULL ORDER BY law, n, seed, id"):
             law = held[row["law"]]
             if row["result"] is None:
                 goes = json.loads(row["goes"])
@@ -652,6 +716,8 @@ class Answers(BaseHTTPRequestHandler):
                 return self._json(lab.run(int(given["id"])))
             if url.path == "/api/forecast":
                 return self._json(lab.forecast(given["law"], int(given["n"]), given.get("engine", "auto"), given.get("start", "empty")))
+            if url.path == "/api/line":
+                return self._json(lab.look_at_line(given))
             if url.path == "/api/live":
                 return self._json(lab.live(int(given["id"])))
             if url.path == "/api/film":
@@ -688,7 +754,7 @@ class Answers(BaseHTTPRequestHandler):
         lab = self.lab
         try:
             given = json.loads(self.rfile.read(min(1 << 20, int(self.headers.get("Content-Length") or 0))) or b"{}")
-            ways = {"/api/start": lab.ask_for, "/api/stop": lab.stop, "/api/delete": lab.delete, "/api/workers": lambda asked: lab.set_workers(asked["count"]), "/api/race": lab.ask_race, "/api/race/stop": lambda _asked: lab.stop_race(),
+            ways = {"/api/start": lab.ask_for, "/api/stop": lab.stop, "/api/line": lab.line, "/api/delete": lab.delete, "/api/workers": lambda asked: lab.set_workers(asked["count"]), "/api/race": lab.ask_race, "/api/race/stop": lambda _asked: lab.stop_race(),
                     "/api/law": lab.add_law, "/api/law/look": lab.look_at_law, "/api/law/keep": lab.keep_law, "/api/first": lab.first, "/api/grow": lab.grow, "/api/study": lab.study.set, "/api/study/forget": lambda _asked: lab.study.forget(), "/api/law/drop": lambda asked: lab.drop_law(str(asked["id"])) or {"dropped": True}}
             if self.path not in ways:
                 return self._json({"error": "not found"}, 404)
@@ -697,17 +763,37 @@ class Answers(BaseHTTPRequestHandler):
             return self._json({"error": str(wrong) or type(wrong).__name__}, 400)
 
 
-def serve(port: int, host: str, allowed: list[str], workers: int | None, data: Path = DATA, go: bool = False) -> None:
+def address(host: str, port: int) -> str:
+    """Where the page is, from this machine. In numbers, for the lab listens on 127.0.0.1 alone: a browser may take "localhost" for ::1 and find nothing there, or something else."""
+    return f"http://{'127.0.0.1' if host in ('', '0.0.0.0', 'localhost') else host}:{port}"
+
+
+def show(url: str) -> bool:
+    """Opens the page in the browser of whoever sits at this machine; does nothing where there is no screen, as over ssh."""
+    if sys.platform.startswith("linux"):
+        if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+            return False
+        opener = shutil.which("xdg-open")
+        if opener:  # on its own, so that Ctrl+C here leaves it be, and silent, for browsers talk
+            subprocess.Popen([opener, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            return True
+    return webbrowser.open(url)
+
+
+def serve(port: int, host: str, allowed: list[str], workers: int | None, data: Path = DATA, go: bool = False, browser: bool = True) -> None:
     try:
         server = ThreadingHTTPServer((host, port), Answers)
     except OSError:  # before anything touches the runs: two labs must not share a folder
         raise SystemExit(f"port {port} is taken. If the lab still runs there, stop it with Ctrl+C first; else choose another with --port") from None
     lab = Lab(data, workers, go)
-    Answers.lab, Answers.hosts = lab, {"localhost", "127.0.0.1", "::1", *[one.lower() for one in allowed]}
+    Answers.lab, Answers.hosts = lab, {"localhost", "127.0.0.1", "::1", *[one.lower() for one in allowed], *({host.lower()} - {"", "0.0.0.0", "::"})}
     server.daemon_threads = True
-    print(f"{NAME}, the GSD dial lab, on GSD build {lab.identity['build']}\n  {lab.processor}, {lab.cores} cores, {lab.wanted} workers\n  open http://{'localhost' if host in ('127.0.0.1', '0.0.0.0') else host}:{port}\n  Ctrl+C stops it; runs under way are saved and go on at the next start", flush=True)
+    url = address(host, port)
+    print(f"{NAME}, the GSD dial lab, on GSD build {lab.identity['build']}\n  {lab.processor}, {lab.cores} cores, {lab.wanted} workers\n  {url}\n  Ctrl+C stops it; runs under way are saved and go on at the next start", flush=True)
     signal.signal(signal.SIGINT, signal.default_int_handler)  # a shell may have started this in the background, deaf to it
     signal.signal(signal.SIGTERM, signal.default_int_handler)
+    if browser:
+        threading.Thread(target=show, args=(url,), daemon=True).start()  # the port is taken already, so the page waits for the line below
     try:
         server.serve_forever()
     except KeyboardInterrupt:

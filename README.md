@@ -10,9 +10,9 @@ cd GSD2
 uv run python run.py
 ```
 
-Then open http://127.0.0.1:8770. It needs Python 3.12 or newer and a C compiler (`cc`, `gcc` or `clang`); uv fetches numpy and scipy. GSD's engines are built on first use, into `gsd/var/engines/`.
+It opens http://127.0.0.1:8770 in your browser (`--no-browser` if you do not want that; without a screen, as over ssh, it does nothing). It needs Python 3.12 or newer and a C compiler (`cc`, `gcc` or `clang`); uv fetches numpy and scipy. GSD's engines are built on first use, into `gsd/var/engines/`.
 
-**It starts from nothing.** No results come with it and it looks for none. The first start asks for 100 seeds of each law at 64, 256, 1,024 and 4,096 nodes and begins to compute; the page fills as they end. Everything it shows was made on this machine, in this folder's `data/`, which git ignores.
+**It starts from nothing.** No results come with it and it looks for none. The first start asks for 100 seeds of Degree 4 at 64, 256, 1,024 and 4,096 nodes and begins to compute; the other laws run when you ask for them on the Run page; the page fills as they end. Everything it shows was made on this machine, in this folder's `data/`, which git ignores.
 
 Ctrl+C saves the runs under way. At the next start they wait for a press on **Go on**, and then go on from the same move. To update: Ctrl+C, `git pull`, start again; your runs stay. The lab's build number (`BUILD_NUMBER`) stands beside its name on the page and is kept with every result.
 
@@ -23,6 +23,7 @@ Ctrl+C saves the runs under way. At the next start they wait for a press on **Go
 | `--host 0.0.0.0 --allow-host mybox` | reach it from another machine, as `http://mybox:8770` |
 | `--data ~/other` | keep the runs in another folder |
 | `--go` | go on with waiting runs at once, without the press |
+| `--no-browser` | do not open the page |
 
 The Rust engine is the only one that needs a step of its own: `tools/build_rust.sh` (needs cargo).
 
@@ -32,6 +33,7 @@ The Rust engine is the only one that needs a step of its own: `tools/build_rust.
 - **Films.** Every run is filmed from the empty graph on: 24 frames for each tenfold of sweeps (12 above 1,024 nodes), each the exact graph at that moment. Filming changes no move. On the page a film plays to the last graph. There no link changes any more, but the drawing goes on until the shape has relaxed; it rests four seconds and plays again, while it keeps turning. A run that you watch live ends the same way: its last graph stays and relaxes before the film begins. Drag to turn it yourself, scroll to come nearer, press or drag on the line under it to go to a moment.
 - **Where nodes sit is only drawing.** Links pull and nodes push, and as the last graph fills in, each node is drawn to its place in it, so the shape opens instead of ending in a tangle. Which links exist at each moment is the run.
 - **Run this seed first.** It gets a core at once, takes no turns and gives way to nobody until it ends. It stands on top of *Running now*, in amber, and stays there. The run it displaces is saved and goes on later. While the queue is paused, only seeds put first run. "Live" shows its graph as it is now, about three times a second.
+- **Runs by law and size.** On top of the Run page stand all runs in one table. Press a law, a size, a cell or "All runs" to choose them, press more to add them, and then pause, go on with or stop all of them at once. A paused run is saved at its move and gets no slot until you let it go on, or run it first; it stays on the Compare page and in the CSV. A stopped run is let go of for good: the page says first how many of them have begun and how much time that cost. What has ended is never touched. Each press of Start has the same three buttons under *Asked for*. "Pause" at the top of the page is another thing: it holds the whole queue.
 - **Running now.** On the Run page every run under way has a box; press it anywhere to open the run. Its colour is the state it is in, not its law: amber for one put first, blue for one that takes its turn, green for one at the lowest energy, grey for one that is being saved. The boxes put first come before all others. In each stand the time the run has had in all its slots and in this one. The bar under it fills up in its slot of one minute; a run put first has a striped bar, for it keeps its slot until it ends.
 - **All runs so far**, under the form on the Run page, counts every run and its processor time, and saves them all as a CSV.
 - **When a waiting seed has its next slot.** Open it: under its name stand how many runs wait before it and when its slot comes, and a bar fills up until then. The time follows from the slots still to be given before it. One that has had fewer turns can get several of them, and a slot counts for as long as runs of that law and size have kept theirs so far, a minute at most. It is an estimate: it moves when you ask for more runs, put one first or change the number of workers.
@@ -145,12 +147,14 @@ uv run python tools/check_draws.py                 # are the engines under the O
 uv run python tools/check_slots.py                 # does every run get its slots of one minute, in turn? (made-up runs on a made-up clock)
 uv run python tools/check_line.py                  # does a waiting run get its slot when the page says it will? (the same)
 uv run python tools/check_run_page.py              # do runs put first stay on top, and is the time told of a run all it has had? (the same)
+uv run python tools/check_bulk.py                  # are runs paused, let go on and stopped in bulk, and does a stop hold? (the same)
 uv run python tools/check_runs.py                  # does a run on the Compare page, its film and its end hold, change by change? (some three minutes)
 ```
 
 ## Files
 
 - `lab/laws.py` holds the laws, those of the dial and any other, and how a temperature follows N.
+- `web/bulk.js` is the table that pauses and stops runs in bulk; `Lab.line` in `lab/server.py` does it.
 - `web/custom.js` is the Custom Hamiltonian tab. The card itself, `web/card/`, is GSD's own, copied unchanged (`web/card/FROM_GSD.json` has the commit).
 - `lab/study.py` plans the study and reckons its answers, `lab/trial.py` makes one trial of it, `lab/melting.py` measures where a sheet melts.
 - `run.py` starts the server (standard library only), `web/` is the page.
