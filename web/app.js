@@ -20,7 +20,6 @@ function drawDial() {
   $("needlearc").setAttribute("stroke", hue(S.law));
   if (S.carded !== law.card.law + law.name) { S.carded = law.card.law + law.name; $("lawcard").innerHTML = cardOf(law); }
   tellCards();
-  $("lawsaid").innerHTML = `<div class="name">${esc(law.name)}: ${esc(law.aims)}</div><p>${esc(law.about)}${law.squares_a_link == null ? "" : ` A link likes ${law.squares_a_link} squares best.`} GSD law <b>${esc(law.fingerprint)}</b>.</p>`;
 }
 
 /* the table of laws by sizes */
