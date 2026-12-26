@@ -13,10 +13,8 @@ const byHash = (hash) => S.state?.laws.find((l) => l.card.law === hash);
 const inFour = (hash) => window.GSD_BADGE.inFour(hash);
 
 /* what the seeds of a law ended as, in the words the card has for it */
-const CLOSED = { torus: "torus", "Klein bottle": "Klein bottle", sphere: "sphere", "projective plane": "projective plane" };
-const OTHER_SHEET = /^\u03c7 = \S+, \S+$/, APART = /^\d+ (tori|Klein bottles|spheres|projective planes|cubes|\u03c7 = .*)$| \+ /; /* a closed sheet that has no name but its Euler number; several closed sheets */
 function seenOf(law) {
-  const cells = (S.summary?.cells || []).filter((c) => c.law === law.id && c.runs), sizes = cells.map((c) => ({ n: c.n, kinds: c.ends.filter(([end]) => end !== "still going").map(([end, runs]) => ({ kind: CLOSED[end] || OTHER_SHEET.test(end) ? "closed" : APART.test(end) ? "apart" : "none", name: CLOSED[end] || label(end), starts: { [S.start]: runs } })) }));
+  const cells = (S.summary?.cells || []).filter((c) => c.law === law.id && c.runs), sizes = cells.map((c) => ({ n: c.n, kinds: c.ends.filter(([end]) => end !== "still going").map(([end, runs]) => ({ kind: ["apart", "none", "open"].includes(classOf(end)) ? classOf(end).replace("open", "none") : "closed", name: label(end), starts: { [S.start]: runs } })) }));
   return { ran: { ended: Object.fromEntries(cells.map((c) => [c.n, c.runs])), under_way: (S.summary?.cells || []).some((c) => c.law === law.id && (c.asked || c.going)) ? 1 : 0, from_the_grid: S.start === "square" ? cells.reduce((sum, c) => sum + c.runs, 0) : 0 }, surfaces: { sizes } };
 }
 function tellCards() { if (S.state && S.summary) window.GSD_BADGE.tellAll(Object.fromEntries(S.state.laws.map((l) => [l.card.law, seenOf(l)]))); }

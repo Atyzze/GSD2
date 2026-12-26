@@ -16,7 +16,7 @@ const MEASURES = {
   d_s: ["Dimension d_s", (c) => c.probes.d_s.read ? [num(c.probes.d_s.middle), `read on ${c.probes.d_s.read} of ${c.runs}`] : ["none", refusal(c.probes.d_s.refused[0]?.[0])]],
   cpu: ["Processor time", (c) => [span(c.cpu_middle), c.cpu_floor_middle != null ? `the median; ${span(c.cpu_floor_middle)} to the floor` : `the median so far`]],
 };
-const endsBar = (ends, said = "") => `<span class="ends" data-tip="${esc(said + ends.map(([e, k]) => `${label(e)}: ${k}`).join("; "))}">${ends.map(([e, k]) => `<i class="${e === "still going" ? "onway" : ""}" style="flex:${k};--hue:${kindHue(e)}"></i>`).join("")}</span>`;
+const endsBar = (ends, said = "") => `<span class="ends" data-tip="${esc(said + ends.map(([e, k]) => `${label(e)}: ${k}`).join("; "))}">${byClass(ends).map((c) => `<i class="${c.class === "still going" ? "onway" : ""}" style="flex:${c.runs};--hue:${kindHue(c.name)}"></i>`).join("")}</span>`;
 const cellOf = (law, n) => S.summary?.cells.find((c) => c.law === law && c.n === n);
 function drawMatrix() {
   $("measures").innerHTML = Object.entries(MEASURES).map(([id, [name]]) => `<button type="button" data-measure="${id}" aria-pressed="${id === S.measure}">${name}</button>`).join("");
@@ -27,8 +27,8 @@ function drawMatrix() {
     for (const n of sizes) {
       const c = cellOf(law.id, n);
       if (!c || !c.runs && !c.going) { out += c?.asked ? `<td data-n="${big(n)}"><button type="button" data-law="${law.id}" data-n="${n}" aria-pressed="${law.id === S.law && n === S.n}"><span class="sub">${[c.asked - c.paused ? `${big(c.asked - c.paused)} waiting` : "", c.paused ? `${big(c.paused)} paused` : ""].filter(Boolean).join(", ")}</span>${tooWarm(law, n) ? `<span class="sub warm">too warm: melts below beta ${law.melts[n]}</span>` : ""}</button></td>` : `<td class="none" data-n="${big(n)}">${tooWarm(law, n) ? `no runs: a sheet of this size melts at beta ${law.betas?.[n] ?? law.beta}` : "no runs"}</td>`; continue; }
-      const [value, beside] = MEASURES[S.measure][1](c), shapes = c.ends.filter(([e]) => e !== "still going"), others = shapes.slice(2).reduce((sum, [, k]) => sum + k, 0),
-        top = [...shapes.slice(0, 2).map(([e, k]) => `${esc(label(e))} ${k}`), others ? `other ${others}` : "", c.going - c.going_paused ? `still going ${c.going - c.going_paused}` : "", c.going_paused ? `paused ${c.going_paused}` : ""].filter(Boolean).join(", ");
+      const [value, beside] = MEASURES[S.measure][1](c), shapes = byClass(c.ends.filter(([e]) => e !== "still going")), others = shapes.slice(3).reduce((sum, one) => sum + one.runs, 0),
+        top = [...shapes.slice(0, 3).map((one) => `${esc(one.said)} ${one.runs}`), others ? `more kinds ${others}` : "", c.going - c.going_paused ? `still going ${c.going - c.going_paused}` : "", c.going_paused ? `paused ${c.going_paused}` : ""].filter(Boolean).join(", ");
       out += `<td data-n="${big(n)}"><button type="button" data-law="${law.id}" data-n="${n}" aria-pressed="${law.id === S.law && n === S.n}"><span class="big">${value} <small>${esc(beside)}</small></span><span class="sub">${top}</span>${tooWarm(law, n) ? `<span class="sub warm">too warm: melts below beta ${law.melts[n]}</span>` : ""}${c.by_start.length > 1 ? c.by_start.map((b) => `<span class="from"><em>${b.start}</em>${endsBar(b.ends, `From ${b.start}, ${b.reached} of ${b.asked} at the lowest energy. `)}</span>`).join("") : endsBar(c.ends)}</button></td>`;
     }
     out += "</tr>";
@@ -69,29 +69,31 @@ $("ask").addEventListener("submit", async (e) => {
 $("ownadd").onclick = async () => { const v = Object.fromEntries(["k", "anchor", "square", "overlap", "beta", "swap"].map((n) => [n, +$("ask").elements[n].value])), said = $("a-said"); said.className = "said"; try { const l = await ask("/api/law", v); said.textContent = `Added ${l.name}.`; await look(); countRuns(); } catch (w) { said.className = "said wrong"; said.textContent = w.message; } };
 $("a-laws").addEventListener("click", async (e) => { const id = e.target.dataset.drop; if (!id) return; e.preventDefault(); try { await ask("/api/law/drop", { id }); if (S.law === id) S.law = "d4n"; S.seen = ""; await look(); countRuns(); } catch (w) { $("a-said").className = "said wrong"; $("a-said").textContent = w.message; } });
 $("workers").addEventListener("change", (e) => ask("/api/workers", { count: +e.target.value }).then(look));
-function spark(goes, floor) {
-  if (!goes?.curve?.length || floor == null) return ""; const c = goes.curve, W = 300, H = 46, far = Math.log10(Math.max(10, c.at(-1)[0])), top = Math.max(0.05, ...c.filter((p) => p[0] > 20 || c.length < 6).map((p) => p[1] - floor));
-  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path class="floor" vector-effect="non-scaling-stroke" d="M0 ${H - 2}H${W}"/><path class="way" vector-effect="non-scaling-stroke" style="opacity:1;stroke-width:2" d="M${c.map((p) => `${(W * Math.log10(Math.max(1, p[0])) / far).toFixed(1)} ${Math.max(2, H - 2 - (H - 6) * (p[1] - floor) / top).toFixed(1)}`).join("L")}"/></svg>`;
+/* how far a run is above the lowest energy, both ways on a log scale; all the boxes begin at the same height, and at the tenth sweep: the fall before it is over in a moment and would take half of the height */
+const SPARK_FROM = 10;
+function spark(goes, floor, n, top) {
+  if (!goes?.curve?.length || floor == null) return ""; const late = goes.curve.filter((p) => p[0] >= SPARK_FROM), c = late.length > 1 ? late : goes.curve, W = 300, H = 56, from = Math.log10(Math.max(1, c[0][0])), far = Math.max(from + 0.5, Math.log10(Math.max(1, c.at(-1)[0]))), y = (v) => (H - 2 - heightOf(v, n, top, H - 5)).toFixed(1);
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${decadesOf(n, top).map((v) => `<path class="ax" vector-effect="non-scaling-stroke" d="M0 ${y(v)}H${W}"/>`).join("")}<path class="floor" vector-effect="non-scaling-stroke" d="M0 ${H - 2}H${W}"/><path class="way" vector-effect="non-scaling-stroke" style="opacity:1;stroke-width:2" d="M${c.map((p) => `${(W * (Math.log10(Math.max(1, p[0])) - from) / (far - from)).toFixed(1)} ${y(p[1] - floor)}`).join("L")}"/></svg>`;
 }
 /* what a run began with */
 const startSaid = (r) => (r.start === "random" ? `from random, ${num(r.degree, 1)} links a node` : `from ${r.start}`);
 /* a run is coloured by the state it is in, never by its law */
 const stateOf = (r) => (r.stopping ? "leaving" : r.first ? "first" : atLowest(r.goes) ? "lowest" : "slot"), STATES = { first: "Put first", lowest: "At the lowest energy", leaving: "Being saved" };
-function rowOf(r, laws) {
+function rowOf(r, laws, top) {
   const l = laws.find((x) => x.id === r.law), g = r.goes, state = STATES[stateOf(r)], more = [`seed ${r.seed}`, r.turns ? `turn ${r.turns + 1}` : "", startSaid(r), r.engine === "auto" ? "" : r.engine].filter(Boolean).join(", ");
-  return `<span class="who"><b><code>${hashOf(l)}</code> N = ${big(r.n)}</b><small>${state ? `<em>${state}</em>, ` : ""}${more}</small></span><span class="curve">${spark(g, l.floor)}</span>
+  return `<span class="who"><b><code>${hashOf(l)}</code> N = ${big(r.n)}</b><small>${state ? `<em>${state}</em>, ` : ""}${more}</small></span><span class="curve">${spark(g, l.floor, r.n, top)}</span>
     <span class="time"><b>${clock(r.total)}</b> in all<small>${clock(r.elapsed)} in this slot</small></span><span class="how">${g ? `${short(g.sweeps)} sweeps<small>${num(g.energy_a_node, 3)} a node</small>` : "starting"}</span>
     <span class="slot ${r.slot == null ? "kept" : ""}"><i${r.slot == null ? "" : ` style="animation-duration:${r.slot}s;animation-delay:-${r.elapsed}s"`}></i></span>`;
 }
 /* each run keeps its own box for as long as it runs, so that a press anywhere on it is never lost to a redraw */
 const boxes = new Map();
 function drawRunning(running, laws) {
-  const box = $("running"), here = new Set(running.map((r) => r.id));
+  const box = $("running"), here = new Set(running.map((r) => r.id)), floors = Object.fromEntries(laws.map((l) => [l.id, l.floor])), top = Math.max(1, ...running.flatMap((r) => (floors[r.law] == null ? [] : (r.goes?.curve || []).filter((p) => p[0] >= SPARK_FROM).map((p) => p[1] - floors[r.law]))));
   for (const [id, el] of boxes) if (!here.has(id)) { el.remove(); boxes.delete(id); }
   for (const el of [...box.children]) if (!el.dataset.open) el.remove();
   running.forEach((r, at) => {
     let el = boxes.get(r.id); if (!el) { el = document.createElement("button"); el.type = "button"; el.dataset.open = r.id; boxes.set(r.id, el); }
-    el.className = `going s-${stateOf(r)}${r.first && !running[at + 1]?.first ? " last" : ""}`; el.innerHTML = rowOf(r, laws); el.title = laws.find((l) => l.id === r.law)?.name || "";
+    el.className = `going s-${stateOf(r)}${r.first && !running[at + 1]?.first ? " last" : ""}`; el.innerHTML = rowOf(r, laws, top); el.title = laws.find((l) => l.id === r.law)?.name || "";
     if (box.children[at] !== el) box.insertBefore(el, box.children[at] || null);
   });
 }

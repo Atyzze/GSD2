@@ -5,10 +5,12 @@
 /* black: every background is off, so that only text, lines and data are lit; written with six digits, as the canvases read them. Light is there for who asks for it. */
 :root{color-scheme:dark;--ground:#000000;--panel:#000000;--sunk:#000000;--ink:#f2f2f2;--soft:#a6a6a6;--line:#383838;--rest:#6e6e6e;--good:#3cc552;--bad:#ff7b7b;--focus:#4a9cf5;
 --k0:#6e6e6e;--k1:#4a9cf5;--k2:#e76624;--k3:#00a888;--k4:#c06ad6;--k5:#b39b1f;--k6:#e0609a;
+--s0:#6e6e6e;--s1:#c98500;--s2:#d55181;--s3:#3987e5;--s4:#9085e9;--s5:#d95926;--s6:#199e70;--s7:#8e9aa7;--s8:#dccb9c;--s9:#e6aac6;--s10:#a9c1e8;
 --d3:#00a888;--d4:#4a9cf5;--d5:#e76624;--d6:#c06ad6;--own:#c9b458;
 --first:#ffb31a;--slot:#4a9cf5;--lowest:#3cc552;--leaving:#8a8a8a;--paused:#c9a6ff}
 :root[data-theme=light]{color-scheme:light;--ground:#e6ecec;--panel:#fbfcfc;--sunk:#eef3f3;--ink:#13242c;--soft:#50656f;--line:#c9d5d8;--rest:#a9b8bd;--good:#087a1c;--bad:#b92b2c;--focus:#257de0;
 --k0:#a9b8bd;--k1:#257de0;--k2:#ea6a26;--k3:#0b9c86;--k4:#a03fb0;--k5:#8d7a12;--k6:#d14a86;
+--s0:#a9b8bd;--s8:#9a8553;--s9:#b0708f;--s10:#6d86b5;
 --d3:#0b9c86;--d4:#257de0;--d5:#ea6a26;--d6:#a03fb0;--own:#7a6a2a;
 --first:#b36b00;--slot:#257de0;--lowest:#087a1c;--leaving:#7b8a90;--paused:#7a4cc2}
 *{box-sizing:border-box}
@@ -176,8 +178,8 @@ summary{cursor:pointer;color:var(--soft)}
 .going b{font-weight:600}
 .going small{color:var(--soft);font-size:.9rem;display:block}
 .going em{font-style:normal;font-weight:600;color:var(--hue)}
-.going .curve{min-height:46px}
-.going svg{width:100%;height:46px;display:block}
+.going .curve{min-height:56px}
+.going svg{width:100%;height:56px;display:block}
 .going.s-first{border:2px solid var(--first);border-left-width:9px}
 .going.last{margin-bottom:1rem}
 .slot{grid-column:1/-1;display:block;height:5px;background:var(--sunk);box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}
