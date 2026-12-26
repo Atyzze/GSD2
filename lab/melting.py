@@ -20,7 +20,7 @@ import numpy as np
 from . import laws
 from .trial import D, E
 
-LAW = next(law for law in laws.BUILT_IN if law.get("control"))
+LAW = laws.CONTROL
 WARM = [round(0.1 * step, 2) for step in range(1, 10)]
 STEP, COLDEST = 0.25, 7.0
 STIFF = 100.0  # beta times the degree term, up to beta 2

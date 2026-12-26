@@ -72,12 +72,12 @@ class Lab(Watching):
         self.seen: dict[int, dict] = {}
         for at, law in enumerate(laws.BUILT_IN):
             self.store.do("INSERT INTO laws (id, at, law) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET at=excluded.at, law=excluded.law", law["id"], at, json.dumps(law))
+        marks = ", ".join("?" for _law in laws.RETIRED)
+        self.store.do(f"UPDATE runs SET status='cancelled' WHERE status='queued' AND law IN ({marks})", *laws.RETIRED)  # what still waits of a law that has gone waits no longer; what has ended stays, and is in the CSV
         self.engines = run_path.engines_here()
         self.identity = {"build": int((GSD / "BUILD_NUMBER").read_text().strip()), "lab": BUILD}
         if self.store.get("begun") is None and not self.store.ask("SELECT id FROM batches LIMIT 1"):  # a new folder: nothing in it, and the whole dial to compute
-            control = next(law for law in laws.BUILT_IN if law.get("control"))  # at beta 4 a sheet of 1,024 nodes melts, so the control is not asked for there; the law that follows N is
-            self.ask_for({"laws": [law["id"] for law in laws.BUILT_IN if law is not control], "sizes": laws.RUNGS, "first_seed": 0, "seeds": SEEDS_AT_FIRST})
-            self.ask_for({"laws": [control["id"]], "sizes": [n for n in laws.RUNGS if laws.melting(n) < control["beta"]], "first_seed": 0, "seeds": SEEDS_AT_FIRST})  # last, for the queue takes the newest first
+            self.ask_for({"laws": [law["id"] for law in laws.BUILT_IN], "sizes": laws.RUNGS, "first_seed": 0, "seeds": SEEDS_AT_FIRST})
             self.store.put("begun", time.time())
             self.store.put("by_size", time.time())
         elif self.store.get("by_size") is None:  # a folder from before build 5: the new law joins the queue, which waits for a press as always
@@ -91,8 +91,9 @@ class Lab(Watching):
 
     # ---- the laws
 
-    def laws(self) -> list[dict]:
-        return [json.loads(row["law"]) for row in self.store.ask("SELECT law FROM laws ORDER BY at, id")]
+    def laws(self, every: bool = False) -> list[dict]:
+        """Those of the page; every: also those that have gone, but were run."""
+        return [json.loads(row["law"]) for row in self.store.ask("SELECT id, law FROM laws ORDER BY at, id") if every or row["id"] not in laws.RETIRED]
 
     @staticmethod
     @functools.lru_cache(maxsize=512)
@@ -102,7 +103,7 @@ class Lab(Watching):
 
     @staticmethod
     def by_size(law: dict) -> dict:
-        """The beta at each size where it follows N, and the beta at which a sheet of that size melts, for a law with the control's energy."""
+        """The beta at each size where it follows N, and the beta at which a sheet of that size melts, for a law with the degree 4 law's energy."""
         follows = laws.follows(laws.whole(law)["dynamics"])
         return {**({"betas": {str(n): float(f"{laws.at_size(law, n)['beta']:.4g}") for n in laws.RUNGS}} if follows else {}), **({"melts": {str(n): round(laws.melting(n), 2) for n in laws.RUNGS}} if laws.makes_sheets(law) else {})}
 
@@ -110,7 +111,7 @@ class Lab(Watching):
         return {**{key: value for key, value in law.items() if key != "spec"}, **json.loads(self._said(json.dumps(law, sort_keys=True)))}
 
     def law(self, name: str) -> dict:
-        found = next((law for law in self.laws() if law["id"] == name), None)
+        found = next((law for law in self.laws(every=True) if law["id"] == name), None)
         if found is None:
             raise ValueError(f"no law is named {name}")
         return found
@@ -359,8 +360,20 @@ class Lab(Watching):
             raise ValueError("a race is under way")
         if not names or not sizes or any(n not in laws.RUNGS for n in sizes):
             raise ValueError("choose at least one law and one base size")
-        self.race_wanted = {"laws": [self.law(name) for name in names], "sizes": sizes}
+        self.race_wanted = self._race_asked(given, names, sizes)
         return {"waiting": True}
+
+    def _race_asked(self, given: dict, names: list, sizes: list) -> dict:
+        starts, seconds, seeds = [start for start in bench.STARTS if start in (given.get("starts") or bench.STARTS)], int(given.get("seconds") or 30), int(given.get("seeds") or 3)
+        if not starts or seconds not in bench.SECONDS or seeds not in bench.SEEDS:
+            raise ValueError("choose a start, and a time and a number of seeds from the lists")
+        return {"laws": [self.law(name) for name in names], "sizes": sizes, "starts": starts, "seconds": seconds, "seeds": seeds}
+
+    def race_length(self, given: dict) -> dict:
+        """How long the race asked for can take at most."""
+        names, sizes = [name for name in given.get("laws", "").split(",") if name], [int(n) for n in given.get("sizes", "").split(",") if n]
+        asked = self._race_asked({"starts": [one for one in given.get("starts", "").split(",") if one] or ["none"], "seconds": given.get("seconds"), "seeds": given.get("seeds")}, names, sizes)
+        return {"seconds": bench.longest(asked, self.wanted) if names and sizes else 0, "cores": self.wanted}
 
     def _race(self) -> None:
         if self.race_wanted is not None and self.racing is None:
@@ -370,10 +383,7 @@ class Lab(Watching):
             if any(one["run"] is not None for one in self.workers.values()):
                 return
             asked, self.race_wanted = self.race_wanted, None
-            told = self.context.Queue()
-            process = self.context.Process(target=bench.child, args=(json.dumps(asked), told), daemon=True)
-            process.start()
-            self.racing = {"process": process, "told": told, "rows": [], "began": time.time(), "asked": {"laws": [law["id"] for law in asked["laws"]], "sizes": asked["sizes"]}}
+            self.racing = {**bench.begin(asked, self.wanted, self.context), "rows": [], "began": time.time(), "at_most": bench.longest(asked, self.wanted), "asked": {**asked, "laws": [law["id"] for law in asked["laws"]]}}
         if self.racing is None:
             return
         while True:
@@ -384,24 +394,27 @@ class Lab(Watching):
             if kind == "row":
                 self.racing["rows"].append(found)
             else:
-                self._end_race(found)
-                return
-        if not self.racing["process"].is_alive() and self.racing["told"].empty():
-            self._end_race("the race's process ended")
+                self.racing["left"] -= 1
+        if self.racing["left"] <= 0:
+            self._end_race(None)
+        elif not any(process.is_alive() for process in self.racing["processes"]) and self.racing["told"].empty():
+            self._end_race("its processes ended by themselves; the lab's own window says why")
 
     def _end_race(self, error: str | None) -> None:
         held, self.racing = self.racing, None
-        held["process"].join(2)
-        if held["rows"]:
-            kept = {(row["law"], row["n"], row["age"], row["engine"]): row for row in (self.store.get("race") or {}).get("rows", [])}
-            kept.update({(row["law"], row["n"], row["age"], row["engine"]): row for row in held["rows"]})
-            self.store.put("race", {"rows": list(kept.values()), "processor": self.processor, "made": time.time(), "seconds": round(time.time() - held["began"], 1), "error": error})
+        for process in held["processes"]:
+            process.join(2)
+        if held["rows"] or error:
+            again = {(row["law"], row["n"]) for row in held["rows"]}  # of a law and a size raced again nothing older stays: other times, or other numbers of seeds, do not go together
+            kept = [row for row in (self.store.get("race_lowest") or {}).get("rows", []) if (row["law"], row["n"]) not in again]
+            self.store.put("race_lowest", {"rows": kept + held["rows"], "processor": self.processor, "made": time.time(), "seconds": round(time.time() - held["began"], 1), "error": error})
 
     def stop_race(self) -> dict:
         with self.lock:
             self.race_wanted = None
             if self.racing is not None:
-                self.racing["process"].kill()
+                for process in self.racing["processes"]:
+                    process.kill()
                 self._end_race("stopped by hand")
         return {"stopped": True}
 
@@ -417,7 +430,7 @@ class Lab(Watching):
                                     "stopping": one["run"] in self.stopping, "goes": one["goes"]})
             live, race = sum(one["ready"] for one in self.workers.values()), None
             if self.racing is not None or self.race_wanted is not None:
-                race = {"waiting": self.racing is None, "rows": len(self.racing["rows"]) if self.racing else 0, "asked": self.racing["asked"] if self.racing else None, "elapsed": round(time.time() - self.racing["began"], 1) if self.racing else 0}
+                race = {"waiting": self.racing is None, "rows": len(self.racing["rows"]) if self.racing else 0, "asked": self.racing["asked"] if self.racing else None, "at_most": self.racing["at_most"] if self.racing else None, "elapsed": round(time.time() - self.racing["began"], 1) if self.racing else 0}
         batches = []
         for row in self.store.ask("SELECT b.id, b.made, b.asked, b.note, COUNT(r.id) AS runs, SUM(r.status='done') AS done, SUM(r.status='queued') AS queued, SUM(r.status='running') AS running, SUM(r.status='failed') AS failed, "
                                   "SUM(r.status='cancelled') AS cancelled FROM batches b JOIN runs r ON r.batch=b.id GROUP BY b.id ORDER BY b.id DESC LIMIT 40"):
@@ -529,7 +542,7 @@ class Lab(Watching):
         sheet = csv.writer(out)
         sheet.writerow(["run", "law", "formula", "beta", "n", "seed", "start", "engine", "sweep_limit", "sweeps", "stopped_because", "reached_floor", "end", "energy_a_node", "floor_a_node", "above_floor", "mean_degree", "share_at_target_degree", "pieces", "changes",
                         "cpu_seconds", "probe_seconds", *[f"{probe}{part}" for probe in run_path.PROBES for part in ("", "_refusal")], "curvature", "cubes_a_node", "lab_build"])
-        held = {law["id"]: law for law in self.laws()}
+        held = {law["id"]: law for law in self.laws(every=True)}
         for row in self.store.ask("SELECT id, law, n, seed, start, engine, sweeps, result, goes FROM runs WHERE status='done' OR status IN ('queued', 'running') AND goes IS NOT NULL ORDER BY law, n, seed, id"):
             law = held[row["law"]]
             if row["result"] is None:
@@ -618,8 +631,12 @@ class Answers(BaseHTTPRequestHandler):
             if url.path == "/api/study/ways":
                 return self._json({"ways": lab.study.ways_down(int(given["n"]))})
             if url.path == "/api/race":
-                rows = lab.racing["rows"] if lab.racing else []
-                return self._json(dict(lab.store.get("race") or {"rows": []}, live=rows))
+                live, held = list(lab.racing["rows"]) if lab.racing else [], lab.store.get("race_lowest") or {"rows": []}
+                again = {(row["law"], row["n"]) for row in live}
+                rows = [row for row in held["rows"] if (row["law"], row["n"]) not in again] + live
+                return self._json(dict(held, laws=sorted({row["law"] for row in rows}), rows=[row for row in rows if row["law"] == given.get("law")]))
+            if url.path == "/api/race/length":
+                return self._json(lab.race_length(given))
             if url.path == "/api/failed":
                 return self._json({"runs": lab.store.ask("SELECT id, law, n, seed, engine, error FROM runs WHERE status='failed' ORDER BY id DESC LIMIT 50")})
             if url.path == "/api/export.csv":

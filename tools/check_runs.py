@@ -19,7 +19,7 @@ from graph_scale_dynamics.engine import engine as E  # noqa: E402
 from graph_scale_dynamics.research import babe_late as L  # noqa: E402
 from graph_scale_dynamics.research import quiet_moves as Q  # noqa: E402
 
-LAWS = {law["id"]: law for law in laws.BUILT_IN}
+LAWS = {law["id"]: law for law in (*laws.BUILT_IN, laws.CONTROL)}
 RUNS = (("d4", 64, 1), ("d4", 64, 2), ("d3", 64, 1), ("d5", 64, 3), ("d4n", 256, 1), ("d4", 1024, 5))
 STOPPED = (("d4", 64, 1), ("d3", 64, 1), ("d6", 64, 1), ("d4n", 256, 1))
 MOST = {("d3", 64): 2_048_000, ("d6", 64): 256_000, ("d4n", 256): 64_000_000, ("d4", 1024): 1_024_000}  # sweeps; the others go on to the lowest energy, however long
