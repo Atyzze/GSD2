@@ -16,6 +16,7 @@ const MEASURES = {
   d_s: ["Dimension d_s", (c) => c.probes.d_s.read ? [num(c.probes.d_s.middle), `read on ${c.probes.d_s.read} of ${c.runs}`] : ["none", refusal(c.probes.d_s.refused[0]?.[0])]],
   cpu: ["Processor time", (c) => [span(c.cpu_middle), c.cpu_floor_middle != null ? `the median; ${span(c.cpu_floor_middle)} to the floor` : `the median so far`]],
 };
+const endsBar = (ends, said = "") => `<span class="ends" data-tip="${esc(said + ends.map(([e, k]) => `${label(e)}: ${k}`).join("; "))}">${ends.map(([e, k]) => `<i class="${e === "still going" ? "onway" : ""}" style="flex:${k};--hue:${kindHue(e)}"></i>`).join("")}</span>`;
 const cellOf = (law, n) => S.summary?.cells.find((c) => c.law === law && c.n === n);
 function drawMatrix() {
   $("measures").innerHTML = Object.entries(MEASURES).map(([id, [name]]) => `<button type="button" data-measure="${id}" aria-pressed="${id === S.measure}">${name}</button>`).join("");
@@ -28,7 +29,7 @@ function drawMatrix() {
       if (!c || !c.runs && !c.going) { out += c?.asked ? `<td data-n="${big(n)}"><button type="button" data-law="${law.id}" data-n="${n}" aria-pressed="${law.id === S.law && n === S.n}"><span class="sub">${[c.asked - c.paused ? `${big(c.asked - c.paused)} waiting` : "", c.paused ? `${big(c.paused)} paused` : ""].filter(Boolean).join(", ")}</span>${tooWarm(law, n) ? `<span class="sub warm">too warm: melts below beta ${law.melts[n]}</span>` : ""}</button></td>` : `<td class="none" data-n="${big(n)}">${tooWarm(law, n) ? `no runs: a sheet of this size melts at beta ${law.betas?.[n] ?? law.beta}` : "no runs"}</td>`; continue; }
       const [value, beside] = MEASURES[S.measure][1](c), shapes = c.ends.filter(([e]) => e !== "still going"), others = shapes.slice(2).reduce((sum, [, k]) => sum + k, 0),
         top = [...shapes.slice(0, 2).map(([e, k]) => `${esc(label(e))} ${k}`), others ? `other ${others}` : "", c.going - c.going_paused ? `still going ${c.going - c.going_paused}` : "", c.going_paused ? `paused ${c.going_paused}` : ""].filter(Boolean).join(", ");
-      out += `<td data-n="${big(n)}"><button type="button" data-law="${law.id}" data-n="${n}" aria-pressed="${law.id === S.law && n === S.n}"><span class="big">${value} <small>${esc(beside)}</small></span><span class="sub">${top}</span>${tooWarm(law, n) ? `<span class="sub warm">too warm: melts below beta ${law.melts[n]}</span>` : ""}<span class="ends" data-tip="${esc(c.ends.map(([e, k]) => `${label(e)}: ${k}`).join("; "))}">${c.ends.map(([e, k]) => `<i class="${e === "still going" ? "onway" : ""}" style="flex:${k};--hue:${kindHue(e)}"></i>`).join("")}</span></button></td>`;
+      out += `<td data-n="${big(n)}"><button type="button" data-law="${law.id}" data-n="${n}" aria-pressed="${law.id === S.law && n === S.n}"><span class="big">${value} <small>${esc(beside)}</small></span><span class="sub">${top}</span>${tooWarm(law, n) ? `<span class="sub warm">too warm: melts below beta ${law.melts[n]}</span>` : ""}${c.by_start.length > 1 ? c.by_start.map((b) => `<span class="from"><em>${b.start}</em>${endsBar(b.ends, `From ${b.start}, ${b.reached} of ${b.asked} at the lowest energy. `)}</span>`).join("") : endsBar(c.ends)}</button></td>`;
     }
     out += "</tr>";
   }
@@ -40,13 +41,13 @@ function drawMatrix() {
 function fillForm() {
   const st = S.state, usable = st.engines.filter((e) => !e.part_only), chosen = new Set([...document.querySelectorAll("#a-laws input:checked")].map((i) => i.value)), first = !S.form, ids = st.laws.map((l) => l.id).join();
   if (S.formLaws !== ids) {
-    S.formLaws = ids;
-    $("a-laws").innerHTML = st.laws.map((l) => `<label><input type="checkbox" value="${l.id}" ${first ? (l.at_first ? "checked" : "") : chosen.has(l.id) || l.own ? "checked" : ""}><b>${esc(l.name)}${l.control ? ", the control" : ""}</b><span>${esc(l.formula)}, ${esc(heatOf(l))}</span>${l.own ? `<button type="button" class="drop" data-drop="${l.id}" title="Remove this law and its runs">Remove</button>` : ""}</label>`).join("");
+    const before = (S.formLaws || "").split(","); S.formLaws = ids; /* a law that has just come is ticked */
+    $("a-laws").innerHTML = st.laws.map((l) => `<label><input type="checkbox" value="${l.id}" ${first ? (l.at_first ? "checked" : "") : chosen.has(l.id) || !before.includes(l.id) ? "checked" : ""}><b>${esc(l.name)}${l.control ? ", the control" : ""}</b><span>${esc(l.formula)}, ${esc(heatOf(l))}</span>${l.own ? `<button type="button" class="drop" data-drop="${l.id}" title="Remove this law and its runs">Remove</button>` : ""}</label>`).join(""); if (!first) countRuns();
   }
   if (!first) return; S.form = true;
   $("a-sizes").innerHTML = st.rungs.map((n) => `<label><input type="checkbox" value="${n}" checked>N = ${big(n)}</label>`).join("");
   $("a-limits").innerHTML = st.rungs.map((n) => `<label>N = ${big(n)}</label><span><input type="text" inputmode="numeric" data-limit="${n}" placeholder="none" aria-label="Most sweeps at N = ${n}"> sweeps</span>`).join("");
-  $("a-start").innerHTML = $("f-start").innerHTML = st.starts.map((s) => `<option>${s}</option>`).join("");
+  $("a-start").innerHTML = $("f-start").innerHTML = ["both", ...st.starts].map((s) => `<option value="${s}">${s === "both" ? FROM_START.both : s}</option>`).join("");
   $("a-engine").innerHTML = usable.map((e) => `<option value="${e.id}" ${e.available ? "" : "disabled"}>${esc(e.label)}${e.available ? "" : " (not here)"}</option>`).join("");
   $("f-engine").innerHTML = usable.map((e) => `<option value="${e.id}">${esc(e.label)}</option>`).join("");
   $("f-engine").value = S.engine; $("f-start").value = S.start;
@@ -58,11 +59,11 @@ function asked() {
   for (const n of sizes) { sweeps[n] = whole(document.querySelector(`[data-limit="${n}"]`).value || "0"); if (!(sweeps[n] >= 0)) throw new Error(`The sweep limit at N = ${big(n)} is not a number`); }
   return { laws: [...document.querySelectorAll("#a-laws input:checked")].map((i) => i.value), sizes, sweeps, first_seed: +$("a-first").value, seeds: +$("a-seeds").value, start: $("a-start").value, engine: $("a-engine").value, until: $("a-until").value, seconds: +$("a-seconds").value || 0 };
 }
-function countRuns() { try { const a = asked(), k = a.laws.length * a.sizes.length * a.seeds; $("a-go").textContent = `Start ${big(k)} run${k === 1 ? "" : "s"}`; $("a-go").disabled = !k; } catch { $("a-go").textContent = "Start"; } $("a-enginesaid").textContent = S.state.engines.find((e) => e.id === $("a-engine").value)?.about || ""; }
+function countRuns() { try { const a = asked(), k = a.laws.length * a.sizes.length * a.seeds * (a.start === "both" ? 2 : 1); $("a-go").textContent = `Start ${big(k)} run${k === 1 ? "" : "s"}`; $("a-go").disabled = !k; } catch { $("a-go").textContent = "Start"; } $("a-enginesaid").textContent = S.state.engines.find((e) => e.id === $("a-engine").value)?.about || ""; }
 $("ask").addEventListener("input", (e) => { if (e.target.closest("#own")) { const v = (n) => $("ask").elements[n].value, b = +v("square"), c = +v("overlap"); let best = 0, low = Infinity; for (let s = 0; s < 33; s++) { const h = -b * s / 4 + c * s * (s - 1) / 2; if (h < low - 1e-9) { low = h; best = s; } } $("ownsaid").textContent = c > 0 ? `A link likes ${best} squares best here. For k squares, set the square weight to 4k \u2212 2 times the overlap weight.` : "Without an overlap weight, squares pile up without end."; } countRuns(); });
 $("ask").addEventListener("submit", async (e) => {
   e.preventDefault(); const said = $("a-said"); said.className = "said"; $("a-go").disabled = true;
-  try { const f = await ask("/api/start", asked()); said.textContent = (f.asked ? `${big(f.asked)} runs asked for${f.there_already ? `; ${big(f.there_already)} were there already` : ""}.` : "All of these are there already. Choose other seeds or limits.") + (f.paused ? ` ${big(f.paused)} of them ${f.paused === 1 ? "is" : "are"} paused: let them go on under Runs by law and size.` : ""); await look(); }
+  try { const f = await ask("/api/start", asked()); said.textContent = (f.asked ? `${big(f.asked)} runs asked for${f.there_already ? `; ${big(f.there_already)} were there already` : ""}.` : "All of these are there already. Choose other seeds or limits.") + (f.paused ? ` ${big(f.paused)} of them ${f.paused === 1 ? "is" : "are"} paused: resume them above.` : ""); await look(); }
   catch (w) { said.className = "said wrong"; said.textContent = w.message; } finally { countRuns(); }
 });
 $("ownadd").onclick = async () => { const v = Object.fromEntries(["k", "anchor", "square", "overlap", "beta", "swap"].map((n) => [n, +$("ask").elements[n].value])), said = $("a-said"); said.className = "said"; try { const l = await ask("/api/law", v); said.textContent = `Added ${l.name}.`; await look(); countRuns(); } catch (w) { said.className = "said wrong"; said.textContent = w.message; } };
@@ -72,11 +73,13 @@ function spark(goes, floor) {
   if (!goes?.curve?.length || floor == null) return ""; const c = goes.curve, W = 300, H = 46, far = Math.log10(Math.max(10, c.at(-1)[0])), top = Math.max(0.05, ...c.filter((p) => p[0] > 20 || c.length < 6).map((p) => p[1] - floor));
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path class="floor" vector-effect="non-scaling-stroke" d="M0 ${H - 2}H${W}"/><path class="way" vector-effect="non-scaling-stroke" style="opacity:1;stroke-width:2" d="M${c.map((p) => `${(W * Math.log10(Math.max(1, p[0])) / far).toFixed(1)} ${Math.max(2, H - 2 - (H - 6) * (p[1] - floor) / top).toFixed(1)}`).join("L")}"/></svg>`;
 }
+/* what a run began with */
+const startSaid = (r) => (r.start === "random" ? `from random, ${num(r.degree, 1)} links a node` : `from ${r.start}`);
 /* a run is coloured by the state it is in, never by its law */
 const stateOf = (r) => (r.stopping ? "leaving" : r.first ? "first" : atLowest(r.goes) ? "lowest" : "slot"), STATES = { first: "Put first", lowest: "At the lowest energy", leaving: "Being saved" };
 function rowOf(r, laws) {
-  const l = laws.find((x) => x.id === r.law), g = r.goes, state = STATES[stateOf(r)], more = [`seed ${r.seed}`, r.turns ? `turn ${r.turns + 1}` : "", r.start === "empty" ? "" : `from ${r.start}`, r.engine === "auto" ? "" : r.engine].filter(Boolean).join(", ");
-  return `<span class="who"><b>${esc(l.name)}, N = ${big(r.n)}</b><small>${state ? `<em>${state}</em>, ` : ""}${more}</small></span><span class="curve">${spark(g, l.floor)}</span>
+  const l = laws.find((x) => x.id === r.law), g = r.goes, state = STATES[stateOf(r)], more = [`seed ${r.seed}`, r.turns ? `turn ${r.turns + 1}` : "", startSaid(r), r.engine === "auto" ? "" : r.engine].filter(Boolean).join(", ");
+  return `<span class="who"><b><code>${hashOf(l)}</code> N = ${big(r.n)}</b><small>${state ? `<em>${state}</em>, ` : ""}${more}</small></span><span class="curve">${spark(g, l.floor)}</span>
     <span class="time"><b>${clock(r.total)}</b> in all<small>${clock(r.elapsed)} in this slot</small></span><span class="how">${g ? `${short(g.sweeps)} sweeps<small>${num(g.energy_a_node, 3)} a node</small>` : "starting"}</span>
     <span class="slot ${r.slot == null ? "kept" : ""}"><i${r.slot == null ? "" : ` style="animation-duration:${r.slot}s;animation-delay:-${r.elapsed}s"`}></i></span>`;
 }
@@ -88,17 +91,17 @@ function drawRunning(running, laws) {
   for (const el of [...box.children]) if (!el.dataset.open) el.remove();
   running.forEach((r, at) => {
     let el = boxes.get(r.id); if (!el) { el = document.createElement("button"); el.type = "button"; el.dataset.open = r.id; boxes.set(r.id, el); }
-    el.className = `going s-${stateOf(r)}${r.first && !running[at + 1]?.first ? " last" : ""}`; el.innerHTML = rowOf(r, laws);
+    el.className = `going s-${stateOf(r)}${r.first && !running[at + 1]?.first ? " last" : ""}`; el.innerHTML = rowOf(r, laws); el.title = laws.find((l) => l.id === r.law)?.name || "";
     if (box.children[at] !== el) box.insertBefore(el, box.children[at] || null);
   });
 }
 function drawRun() {
   const st = S.state;
-  drawBulk(); drawRunning(st.running, st.laws);
-  if (!st.running.length) $("running").innerHTML = `<p class="empty">${st.race ? "The engine race has the machine to itself. Runs go on when it ends." : st.paused ? `${big(st.counts.queued || 0)} runs wait.${D.admin ? " Press Go on: those already begun go on from the move they were saved at." : " The lab is paused."}` : st.counts.paused ? `Nothing runs. ${runsSaid(st.counts.paused)} ${st.counts.paused === 1 ? "is" : "are"} paused.` : `Nothing runs.${D.admin ? " Ask for some on the left." : ""}`}</p>`;
+  drawGrid(); drawRunning(st.running, st.laws);
+  if (!st.running.length) $("running").innerHTML = `<p class="empty">${st.race ? "The engine race has the machine to itself. Runs go on when it ends." : st.paused ? `${big(st.counts.queued || 0)} runs wait.${D.admin ? " Everything is stopped: press Resume all, and those already begun go on from the move they were saved at." : " Everything is stopped for now."}` : st.counts.paused ? `Nothing runs. ${runsSaid(st.counts.paused)} ${st.counts.paused === 1 ? "is" : "are"} paused.` : `Nothing runs.${D.admin ? " Set how many seeds you want above." : ""}`}</p>`;
   const { begun, seconds } = st.kept, ended = st.counts.done || 0;
   $("keptsaid").textContent = ended + begun ? `${big(ended)} run${ended === 1 ? "" : "s"} ended${begun ? `, ${big(begun)} still going` : ""}, ${span(seconds)} of processor time.` : "No run has ended or been saved yet."; $("keptcsv").hidden = !(ended + begun);
-  $("batches").innerHTML = st.batches.length ? st.batches.map((b) => { const a = b.asked, open = b.queued + b.running + b.paused; return `<div class="batch"><p><b>${a.laws.map((id) => esc(st.laws.find((l) => l.id === id)?.name || id)).join(", ")}</b> at N = ${a.sizes.map(big).join(", ")}</p><small>seeds ${big(a.first_seed)} to ${big(a.first_seed + a.seeds - 1)}, from ${a.start}, ${esc(st.engines.find((e) => e.id === a.engine)?.label || a.engine)}${a.until === "gsd" ? ", to GSD\u2019s own end" : ""}${Object.values(a.sweeps).some(Boolean) ? ", with sweep limits" : ""}. ${big(b.done)} of ${big(b.runs)} done${b.paused ? `, ${big(b.paused)} paused` : ""}${b.failed ? `, ${big(b.failed)} failed` : ""}${b.cancelled ? `, ${big(b.cancelled)} stopped` : ""}</small><div class="acts keeper">${b.queued + b.running ? `<button type="button" data-line="pause" data-batch="${b.id}">Pause</button>` : ""}${b.paused ? `<button type="button" data-line="go" data-batch="${b.id}">Go on</button>` : ""}${open ? `<button type="button" data-stop="${b.id}">Stop</button>` : `<button type="button" data-delete="${b.id}">Delete</button>`}</div><div class="bar"><i style="flex:${b.done}"></i><i class="r" style="flex:${b.running}"></i><i class="f" style="flex:${b.failed}"></i><i class="p" style="flex:${b.paused}"></i><span style="flex:${b.queued + b.cancelled}"></span></div></div>`; }).join("") : `<p class="empty">Nothing asked for yet.</p>`;
+  $("batches").innerHTML = st.batches.length ? st.batches.map((b) => { const a = b.asked, open = b.queued + b.running + b.paused; return `<div class="batch"><p><b>${a.laws.map((id) => esc(st.laws.find((l) => l.id === id)?.name || id)).join(", ")}</b> at N = ${a.sizes.map(big).join(", ")}</p><small>seeds ${big(a.first_seed)} to ${big(a.first_seed + a.seeds - 1)}, from ${FROM_START[a.start] && a.start === "both" ? FROM_START.both : a.start}, ${esc(st.engines.find((e) => e.id === a.engine)?.label || a.engine)}${a.until === "gsd" ? ", to GSD\u2019s own end" : ""}${Object.values(a.sweeps).some(Boolean) ? ", with sweep limits" : ""}. ${big(b.done)} of ${big(b.runs)} done${b.paused ? `, ${big(b.paused)} paused` : ""}${b.failed ? `, ${big(b.failed)} failed` : ""}${b.cancelled ? `, ${big(b.cancelled)} dropped` : ""}</small><div class="acts keeper">${b.queued + b.running ? `<button type="button" data-line="pause" data-batch="${b.id}">Pause</button>` : ""}${b.paused ? `<button type="button" data-line="go" data-batch="${b.id}">Resume</button>` : ""}${open ? `<button type="button" data-stop="${b.id}">Drop</button>` : `<button type="button" data-delete="${b.id}">Delete</button>`}</div><div class="bar"><i style="flex:${b.done}"></i><i class="r" style="flex:${b.running}"></i><i class="f" style="flex:${b.failed}"></i><i class="p" style="flex:${b.paused}"></i><span style="flex:${b.queued + b.cancelled}"></span></div></div>`; }).join("") : `<p class="empty">Nothing asked for yet.</p>`;
   if (document.activeElement !== $("workers")) $("workers").value = st.workers.wanted;
 }
 $("batches").addEventListener("click", async (e) => { const { stop, delete: gone, line, batch } = e.target.dataset; if (line) await ask("/api/line", { do: line, batch: +batch }); else if (stop) await ask("/api/stop", { what: "batch", id: +stop }); else if (gone) { if (e.target.dataset.sure) { await ask("/api/delete", { batch: +gone }); S.seen = ""; } else { e.target.dataset.sure = 1; e.target.textContent = "Delete its runs?"; return; } } else return; look(); });
@@ -177,8 +180,8 @@ function tellBuild(who) {
 }
 function drawTop() {
   const c = S.state.counts, open = (c.queued || 0) + (c.running || 0), done = c.done || 0, st = S.state;
-  $("queue").innerHTML = open || st.paused ? `<span>${big(done)} done, ${big(open)} to go${c.paused ? `, ${big(c.paused)} paused` : ""}${st.left_seconds && !st.paused ? `, about ${span(st.left_seconds)} left` : ""}</span><span class="bar"><i style="width:${100 * done / Math.max(1, done + open)}%"></i></span><button type="button" id="hold" class="keeper">${st.paused ? "Go on" : "Pause"}</button>` : `<span style="color:var(--soft)">${big(done)} runs kept${c.paused ? `, ${big(c.paused)} paused` : ""}, ${st.cores} cores, GSD build ${st.identity.build}</span>`;
-  if ($("hold")) $("hold").onclick = () => ask("/api/stop", { what: st.paused ? "go" : "pause" }).then(look);
+  $("queue").innerHTML = open || st.paused ? `<span>${big(done)} done, ${big(open)} to go${c.paused ? `, ${big(c.paused)} paused` : ""}${st.left_seconds && !st.paused ? `, about ${span(st.left_seconds)} left` : ""}</span><span class="bar"><i style="width:${100 * done / Math.max(1, done + open)}%"></i></span><button type="button" id="hold" class="keeper">${st.paused ? "Resume all" : "Stop all"}</button>` : `<span style="color:var(--soft)">${big(done)} runs kept${c.paused ? `, ${big(c.paused)} paused` : ""}, ${st.cores} cores, GSD build ${st.identity.build}</span>`;
+  if ($("hold")) $("hold").onclick = () => (st.paused ? resumeAll() : stopAll());
 }
 function choose(law, n) { S.law = law; if (n && cellOf(law, n)) S.n = n; else if (S.summary && !cellOf(law, S.n)) { const c = S.summary.cells.filter((x) => x.law === law).sort((a, b) => a.n - b.n)[0]; if (c) S.n = c.n; } S.picked = null; S.plotted = ""; store.set("law", S.law); drawCompare(); }
 function drawCompare() { if (!S.summary) return; drawCard(); drawMatrix(); drawCell(); }

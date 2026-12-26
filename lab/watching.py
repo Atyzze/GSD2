@@ -44,8 +44,12 @@ class Watching:
         law, n = self.law(str(given["law"])), int(given["n"])
         start, engine = str(given.get("start") or "empty"), str(given.get("engine") or "auto")
         if given.get("seed") in (None, ""):
-            [last] = self.store.ask("SELECT MAX(seed) AS seed, MIN(CASE WHEN status IN ('queued', 'paused') AND goes IS NULL AND turns=0 AND first=0 THEN seed END) AS waits FROM runs WHERE law=? AND n=? AND start=? AND engine=?", law["id"], n, start, engine)
-            seed = last["waits"] if last["waits"] is not None else 0 if last["seed"] is None else last["seed"] + 1
+            seen = []
+            for begin in self._starts(start):  # of both together, the one of which fewer have begun
+                [last] = self.store.ask("SELECT MAX(seed) AS seed, COALESCE(SUM(status='done' OR goes IS NOT NULL OR turns>0 OR first>0 OR status='running'), 0) AS begun, MIN(CASE WHEN status IN ('queued', 'paused') AND goes IS NULL AND turns=0 AND first=0 THEN seed END) AS waits FROM runs "
+                                        "WHERE law=? AND n=? AND start=? AND engine=? AND status<>'cancelled'", law["id"], n, begin, engine)
+                seen.append((last["begun"], begin, last["waits"] if last["waits"] is not None else 0 if last["seed"] is None else last["seed"] + 1))
+            _begun, start, seed = min(seen, key=lambda one: one[0])
         else:
             seed = int(given["seed"])
         paused = self.paused
@@ -131,7 +135,7 @@ class Watching:
             return others
         begun = perf_counter()
         sooner = "(first>?1 OR first=?1 AND near>?2)"
-        before = "(batch>?3 OR batch=?3 AND (place<?4 OR place=?4 AND id<?5))"
+        before = "(place<?4 OR place=?4 AND (batch>?3 OR batch=?3 AND id<?5))"
         others = self.store.ask(f"SELECT {', '.join(CELL)}, status, turns, first>0 AS put, {sooner} AS sooner, first=?1 AND near=?2 AS level, {before} AS before, COUNT(*) AS count FROM runs "
                                 f"WHERE status IN ('queued', 'running') AND id<>?5 GROUP BY {', '.join(CELL)}, status, turns, put, sooner, level, before", *place)
         self.others = (place, perf_counter() + ASKED_AGAIN_AFTER * (perf_counter() - begun), others)
@@ -176,7 +180,7 @@ class Watching:
     def forecast(self, law: str, n: int, engine: str, start: str) -> dict:
         """What became of the ended seeds of a cell that once looked as others look now: for each look of a graph that was not at its end, how often it led to which end, every frame of their films counted once."""
         ends, looks, filmed = {}, {}, 0
-        for row in self.store.ask("SELECT id, json_extract(result, '$.end') AS end, json_extract(result, '$.reached') AS reached FROM runs WHERE status='done' AND law=? AND n=? AND engine=? AND start=?", law, n, engine, start):
+        for row in self.store.ask("SELECT id, json_extract(result, '$.end') AS end, json_extract(result, '$.reached') AS reached FROM runs WHERE status='done' AND law=? AND n=? AND engine=? AND start IN (SELECT value FROM json_each(?))", law, n, engine, json.dumps(self._starts(start))):
             if not row["reached"]:
                 continue
             ends[row["end"]] = ends.get(row["end"], 0) + 1

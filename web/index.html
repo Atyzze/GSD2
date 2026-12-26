@@ -44,10 +44,30 @@
 </section>
 
 <section id="view-run" class="view" hidden>
-  <div class="runcols">
-    <div class="askside">
+  <section class="seedbox" aria-label="Seeds of a law">
+    <div class="lawline"><label>Law <select id="s-law"></select></label><span id="s-said"></span><button type="button" class="keeper" id="s-hold" hidden></button></div>
+    <div class="scroll" id="s-grid"></div>
+    <div class="line keeper"><button type="button" class="go small" id="s-fill" hidden></button></div>
+    <p class="said keeper" id="s-note" role="status"></p>
+    <div class="allacts"><button type="button" class="go small keeper" id="s-stop">Stop all</button><button type="button" class="go small keeper" id="s-resume">Resume all</button><span id="keptsaid"></span><a id="keptcsv" href="api/export.csv" download>Save every run as CSV</a></div>
+  </section>
+  <div class="now">
+    <div class="nowhead"><h2>Running now</h2>
+      <label class="workers keeper">Workers <input id="workers" type="number" min="1" max="256"></label></div>
+    <ul class="states" aria-label="What the colours say">
+      <li class="s-first"><b>Put first</b>: keeps its core until it ends</li>
+      <li class="s-slot"><b>Taking its turn</b>: saved when its bar is full</li>
+      <li class="s-lowest"><b>At the lowest energy</b>: about to end</li>
+      <li class="s-leaving"><b>Being saved</b>: makes room</li>
+      <li class="floorsaid"><b>The level line</b>: the lowest energy any graph can have under its law</li>
+    </ul>
+    <div id="running"></div>
+    <div id="failed"></div>
+  </div>
+  <details class="keeper more"><summary>Other starts, engines and limits, and what was asked for</summary>
+    <div class="runcols">
     <form id="ask" class="ask keeper" autocomplete="off">
-      <h2>Start runs</h2>
+      <h2>Start runs another way</h2>
       <fieldset><legend>Laws</legend><div id="a-laws" class="lawpick"></div>
         <details id="own"><summary>Add a setting of your own</summary>
           <div class="ownform">
@@ -65,7 +85,7 @@
       <fieldset><legend>Sizes</legend><div id="a-sizes" class="line"></div></fieldset>
       <fieldset class="line"><legend>Seeds</legend>
         <label>from <input id="a-first" type="number" min="0" value="0"></label>
-        <label>how many <input id="a-seeds" type="number" min="1" max="10000" value="100"></label>
+        <label>how many <input id="a-seeds" type="number" min="1" max="10000" value="50"></label>
       </fieldset>
       <fieldset class="line"><legend>Start and engine</legend>
         <label>start <select id="a-start"></select></label>
@@ -75,7 +95,7 @@
       <fieldset class="line"><legend>A run ends</legend>
         <select id="a-until" aria-label="A run ends"><option value="floor">on the move that reaches the lowest energy</option><option value="gsd">by GSD's own rule, also where its energy stays level</option></select>
       </fieldset>
-      <p class="hint">Runs take turns, so a slow one never blocks the rest: each gets a slot of one minute, and goes on from the same move in its next one. Among equals, what you asked for last goes first.</p>
+      <p class="hint">Runs take turns, so a slow one never blocks the rest: each gets a slot of one minute, and goes on from the same move in its next one. Among equals the first ten seeds of every size go first, the smallest graphs before the larger ones.</p>
       <details><summary>Set limits (there are none)</summary>
         <div id="a-limits" class="sizes"></div>
         <label class="secs">Seconds at most <input id="a-seconds" type="number" min="0" placeholder="none"></label>
@@ -84,34 +104,9 @@
       <button class="go" id="a-go">Start</button>
       <p class="said" id="a-said" role="status"></p>
     </form>
-    <section class="ask keptbox" aria-labelledby="kepthead">
-      <h2 id="kepthead">All runs so far</h2>
-      <p id="keptsaid"></p>
-      <p class="hint">The floor, the level line under each run here, is the lowest energy any graph can have under its law. In the table on Compare each bar shows the types of shape that ended there; the striped part is still on its way.</p>
-      <a class="go" id="keptcsv" href="api/export.csv" download>Save every run as CSV</a>
-    </section>
+      <div><h2>Asked for</h2><div id="batches"></div></div>
     </div>
-    <div class="now">
-      <section class="bulk" aria-labelledby="bulkhead">
-        <h2 id="bulkhead">Runs by law and size</h2>
-        <div class="scroll" id="bulk"></div>
-        <div class="bulkdo keeper" id="bulkdo"></div>
-        <p class="said keeper" id="bulksaid" role="status"></p>
-      </section>
-      <div class="nowhead"><h2>Running now</h2>
-        <label class="workers keeper">Workers <input id="workers" type="number" min="1" max="256"></label></div>
-      <ul class="states" aria-label="What the colours say">
-        <li class="s-first"><b>Put first</b>: keeps its core until it ends</li>
-        <li class="s-slot"><b>Taking its turn</b>: saved when its bar is full</li>
-        <li class="s-lowest"><b>At the lowest energy</b>: about to end</li>
-        <li class="s-leaving"><b>Being saved</b>: makes room</li>
-      </ul>
-      <div id="running"></div>
-      <h2>Asked for</h2>
-      <div id="batches"></div>
-      <div id="failed"></div>
-    </div>
-  </div>
+  </details>
 </section>
 
 <section id="view-engines" class="view" hidden>
@@ -168,15 +163,9 @@
   <div id="c-look" class="customlook" aria-live="polite"></div>
   <form id="c-ask" class="ask customask" autocomplete="off">
     <h2>Run it</h2>
-    <fieldset class="line"><legend>Sizes</legend><div id="c-sizes" class="line"></div></fieldset>
-    <fieldset class="line"><legend>Seeds</legend>
-      <label>from <input id="c-first" type="number" min="0" value="0"></label>
-      <label>how many <input id="c-seeds" type="number" min="1" max="10000" value="10"></label>
-      <label>start <select id="c-start"></select></label>
-      <label>engine <select id="c-engine"></select></label>
-    </fieldset>
+    <p class="hint">Kept, it stands among the laws on the Run page, where you set how many of its seeds run at each size.</p>
     <fieldset class="line"><legend>Name</legend><input id="c-name" type="text" maxlength="40" placeholder="its hash, if you give none" aria-label="A name for this law"></fieldset>
-    <div class="line"><button class="go" id="c-go">Keep it and run</button><button type="button" id="c-keep">Only keep it</button></div>
+    <div class="line"><button class="go" id="c-go">Keep it and set its seeds</button><button type="button" id="c-keep">Only keep it</button></div>
     <p class="said" id="c-said" role="status"></p>
   </form>
   <h2 class="ownhead">Your laws</h2>
@@ -207,7 +196,7 @@
 <script src="cell.js"></script>
 <script src="study.js"></script>
 <script src="custom.js"></script>
-<script src="bulk.js"></script>
+<script src="seeds.js"></script>
 <script src="door.js"></script>
 <script src="app.js"></script>
 </body>

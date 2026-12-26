@@ -22,6 +22,7 @@ from graph_scale_dynamics.engine import engine as E
 from graph_scale_dynamics.scaleflow import settled
 from graph_scale_dynamics.scaleflow.one_shot import StopRequested, analyze_one_shot_envelope, chain_probes, run_one_shot
 from graph_scale_dynamics.services.worker import engine_registry as R
+from graph_scale_dynamics.measurements import random_starts
 from graph_scale_dynamics.services.worker import drawn_at_every_size, quiet_engines, quiet_phase as P, random_sources
 
 POLICIES = {int(n): policy for n, policy in json.loads(Path(__file__).with_name("policies.json").read_text(encoding="utf-8")).items()}
@@ -38,12 +39,12 @@ def nodes_policy(n: int) -> dict:
     return POLICIES[n if n in POLICIES else min(POLICIES, key=lambda size: abs(math.log(size / n)))]
 
 
-def policy_of(n: int, start: str) -> dict:
-    """The one-shot policy of one start, as job_creation.of_one_start makes it."""
+def policy_of(n: int, start: str, degree: float | None = None) -> dict:
+    """The one-shot policy of one start, as job_creation.of_one_start makes it. degree: the mean degree of a random one, where it is not the policy's."""
     whole = nodes_policy(n)
     kept = {key: value for key, value in whole.items() if key not in ("given_start", "more_given")}
     if start == "random":
-        kept["given_start"], only = dict(whole["given_start"], n=n), "given"
+        kept["given_start"], only = dict(whole["given_start"], n=n, **({"family": random_starts.family(degree)} if degree else {})), "given"
     elif start == "empty":
         only = "empty"
     else:
@@ -302,11 +303,11 @@ def to_the_floor(go, spec: dict, policy: dict, *, resume: dict | None, on_chunk)
 
 
 def run(job: dict, *, tell=None, looks=None, stop_file: Path | str | None = None, state: dict | None = None) -> tuple[dict, list]:
-    """job: law, n, seed, start, engine, until ("floor", or "gsd" for GSD's own rule), sweeps (0: no limit), seconds (0: none). Raises Stopped, with the state to go on from, where the stop file appears."""
+    """job: law, n, seed, start, degree (of a random start), engine, until ("floor", or "gsd" for GSD's own rule), sweeps (0: no limit), seconds (0: none). Raises Stopped, with the state to go on from, where the stop file appears."""
     n, seed = int(job["n"]), int(job["seed"])
     law, began_as = laws.as_begun(job["law"], n, state)
     spec = laws.spec(law)
-    simulate, policy = simulate_with(str(job.get("engine") or "auto"), policy_of(n, str(job.get("start") or "empty")), law.get("runs_as"))
+    simulate, policy = simulate_with(str(job.get("engine") or "auto"), policy_of(n, str(job.get("start") or "empty"), job.get("degree")), law.get("runs_as"))
     if state is not None and policy.get("quiet_phase") == P.SETTLED:
         state = goes_on(state, spec, n)
     sweeps, seconds = in_doublings(int(job.get("sweeps") or 0)), float(job.get("seconds") or 0)

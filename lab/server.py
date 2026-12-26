@@ -31,7 +31,9 @@ from .watching import Watching
 
 SEEDS_AT_MOST, RUNS_AT_MOST = 10_000, 200_000
 SEEDS_A_ROUND = 10
-SEEDS_AT_FIRST = 100  # of every law at every size, asked for by itself in a new folder
+SEEDS_AT_FIRST = 50  # from the empty graph and as many from a random one, at every size, asked for by itself in a new folder
+TOGETHER, BOTH = "both", ("empty", "random")
+OWN_ENGINE = "auto"  # the grid counts the runs made with it
 KEPT_HOLDS = 5.0  # seconds that the sum over all runs stands before it is made again
 NOT_THERE = {"above the floor", "closed ladders", "ladders and cubes"}
 
@@ -88,12 +90,12 @@ class Lab(Watching):
         self.engines = run_path.engines_here()
         self.identity = {"build": int((GSD / "BUILD_NUMBER").read_text().strip()), "lab": BUILD, "began": round(time.time(), 3)}
         if self.store.get("begun") is None and not self.store.ask("SELECT id FROM batches LIMIT 1"):  # a new folder: nothing in it, and degree 4 to compute
-            self.ask_for({"laws": [law["id"] for law in laws.BUILT_IN if law.get("at_first")], "sizes": laws.RUNGS, "first_seed": 0, "seeds": SEEDS_AT_FIRST})
+            self.ask_for({"laws": [law["id"] for law in laws.BUILT_IN if law.get("at_first")], "sizes": laws.RUNGS, "first_seed": 0, "seeds": SEEDS_AT_FIRST, "start": TOGETHER})
             self.store.put("begun", time.time())
             self.store.put("by_size", time.time())
         elif self.store.get("by_size") is None:  # a folder from before build 5: the new law joins the queue, which waits for a press as always
             waits = self.paused
-            self.ask_for({"laws": [law["id"] for law in laws.BUILT_IN if law.get("by_size")], "sizes": laws.RUNGS, "first_seed": 0, "seeds": SEEDS_AT_FIRST})
+            self.ask_for({"laws": [law["id"] for law in laws.BUILT_IN if law.get("by_size")], "sizes": laws.RUNGS, "first_seed": 0, "seeds": SEEDS_AT_FIRST, "start": TOGETHER})
             self.paused = waits or not go
             self.store.put("by_size", time.time())
         self.study = Study(self.store, self.context, data, self.cores)
@@ -185,12 +187,11 @@ class Lab(Watching):
             raise ValueError(f"choose between 1 and {SEEDS_AT_MOST:,} seeds, counted from 0 or later")
         if until not in ("floor", "gsd"):
             raise ValueError("a run ends on the floor, or by GSD's own rule")
-        if start not in run_path.STARTS:
-            raise ValueError(f"no start is named {start}")
+        starts = self._starts(start)
         ready = {one["id"] for one in self.engines if one["available"] and not one.get("part_only")}
         if engine not in ready:
             raise ValueError(f"the engine {engine} does not run on this machine")
-        if len(names) * len(sizes) * count > RUNS_AT_MOST:
+        if len(names) * len(sizes) * len(starts) * count > RUNS_AT_MOST:
             raise ValueError(f"that is more than {RUNS_AT_MOST:,} runs in one press")
         if any(limit < 0 for limit in limits.values()) or seconds < 0:
             raise ValueError("a limit is 0 (none) or more")
@@ -198,12 +199,56 @@ class Lab(Watching):
         for seed in range(first, first + count):
             for at, n in enumerate(sizes):
                 for name in names:
-                    rows.append((name, n, seed, start, engine, limits.get(n, 0), seconds, until, (seed - first) // SEEDS_A_ROUND * 1000 + at))
+                    for begin in starts:
+                        rows.append((name, n, seed, begin, engine, limits.get(n, 0), seconds, until, (seed - first) // SEEDS_A_ROUND * 1000 + at, self._degree(name, n, seed, begin)))
         rows.sort(key=lambda row: (row[8], row[2]))
         asked = {"laws": names, "sizes": sizes, "first_seed": first, "seeds": count, "start": start, "engine": engine, "sweeps": {str(n): limits.get(n, 0) for n in sizes}, "seconds": seconds, "until": until}
         made = self.store.add_batch(asked, rows)
         self._go_on()
         return made
+
+    @staticmethod
+    def _starts(start: str) -> tuple:
+        if start != TOGETHER and start not in run_path.STARTS:
+            raise ValueError(f"no start is named {start}")
+        return BOTH if start == TOGETHER else (start,)
+
+    def _degree(self, law: str, n: int, seed: int, start: str) -> float | None:
+        return laws.start_degree(self.law(law), n, seed) if start == "random" else None
+
+    def seeds(self, given: dict) -> dict:
+        """The grid: so many seeds of a law at a size from one start, no more and no fewer. What is missing is asked for, by the lowest seeds that are not there; what is too much is let go of, those that have not begun first and the highest seeds first.
+        What has ended stays, whatever the number. Runs that have begun are let go of only with `sure`; without it the answer says what would be lost, and nothing is done."""
+        law, n, start, wanted = self.law(str(given["law"]))["id"], int(given["n"]), str(given.get("start") or "empty"), int(given["seeds"])
+        if law in laws.RETIRED or start not in run_path.STARTS:
+            raise ValueError("no such law or start here")
+        if not 8 <= n <= 32768 or not 0 <= wanted <= SEEDS_AT_MOST:
+            raise ValueError(f"choose between 0 and {SEEDS_AT_MOST:,} seeds, at a size between 8 and 32,768")
+        with self.lock:
+            held = self.store.ask("SELECT id, seed, status, first, goes IS NOT NULL AS begun, had FROM runs WHERE law=? AND n=? AND start=? AND engine=? AND status IN ('done', 'queued', 'running', 'paused')", law, n, start, OWN_ENGINE)
+            there = [row for row in held if self.stopping.get(row["id"]) != "cancelled"]
+            ended = sum(row["status"] == "done" for row in there)
+            if wanted > len(there):
+                used, fresh, seed = {row["seed"] for row in held}, [], 0
+                while len(fresh) < wanted - len(there):
+                    if seed not in used:
+                        fresh.append(seed)
+                    seed += 1
+                size = list(laws.RUNGS).index(n) if n in laws.RUNGS else 0
+                rows = [(law, n, seed, start, OWN_ENGINE, 0, 0.0, "floor", at // SEEDS_A_ROUND * 1000 + size, self._degree(law, n, seed, start)) for at, seed in enumerate(fresh)]
+                made = self.store.add_batch({"laws": [law], "sizes": [n], "first_seed": fresh[0], "seeds": len(fresh), "start": start, "engine": OWN_ENGINE, "sweeps": {}, "seconds": 0, "until": "floor"}, rows)
+                self.others = (None, 0.0, [])
+                return {"seeds": wanted, "asked": made["asked"], "dropped": 0, "ended": ended}
+            now = {one["run"]: self._time_of(one) for one in self.workers.values() if one["run"] is not None}
+            for row in there:
+                row["begun"] = bool(row["begun"]) or row["id"] in now
+            over = sorted((row for row in there if row["status"] != "done"), key=lambda row: (row["begun"], row["first"] > 0, -row["seed"]))[:len(there) - wanted]
+            lost = [row for row in over if row["begun"]]
+            if lost and given.get("sure") is not True:
+                return {"seeds": len(there), "asked": 0, "dropped": 0, "ended": ended, "would_drop": len(over), "begun": len(lost), "seconds": round(sum(now.get(row["id"], row["had"]) for row in lost), 1)}
+            if over:
+                self.line({"do": "stop", "runs": [row["id"] for row in over]})
+            return {"seeds": len(there) - len(over), "asked": 0, "dropped": len(over), "ended": ended}
 
     def stop(self, given: dict) -> dict:
         """what: 'pause' keeps the queue and saves the running runs; 'batch' and 'run' let go of theirs for good; 'all' lets go of everything waiting."""
@@ -228,6 +273,8 @@ class Lab(Watching):
             if not cells:
                 raise ValueError("choose at least one law and size")
             return f"(law, n) IN (VALUES {', '.join('(?, ?)' for _cell in cells)})", tuple(value for cell in cells for value in cell)
+        if "runs" in given:
+            return f"id IN ({', '.join(str(int(run)) for run in given['runs'])})", ()
         for key, column in (("batch", "batch"), ("run", "id")):
             if key in given:
                 return f"{column}=?", (int(given[key] or 0),)
@@ -392,7 +439,7 @@ class Lab(Watching):
         for one in self.workers.values():
             if not one["ready"] or one["run"] is not None:
                 continue
-            found = self.store.ask(f"SELECT id, law, n, seed, start, engine, sweeps, seconds, until, turns, first, had, goes FROM runs WHERE status='queued'{among} ORDER BY first DESC, near DESC, turns, batch DESC, place, id LIMIT 1")
+            found = self.store.ask(f"SELECT id, law, n, seed, start, engine, sweeps, seconds, until, turns, first, had, degree, goes FROM runs WHERE status='queued'{among} ORDER BY first DESC, near DESC, turns, place, batch DESC, id LIMIT 1")
             if not found:
                 return
             [row] = found
@@ -500,7 +547,7 @@ class Lab(Watching):
             counts, cells = self._by_cell()
             running = []
             for number, one in sorted(((number, one) for number, one in self.workers.items() if one["run"] is not None), key=lambda each: (-each[1]["job"]["first"], each[0])):  # those put first on top, the last of them before the others, as in the line
-                running.append({"worker": number, **{key: one["job"][key] for key in ("id", "law", "n", "seed", "start", "engine", "sweeps", "seconds", "until", "turns", "first")}, "elapsed": round(time.time() - one["began"], 1), "total": round(self._time_of(one), 1),
+                running.append({"worker": number, **{key: one["job"][key] for key in ("id", "law", "n", "seed", "start", "engine", "sweeps", "seconds", "until", "turns", "first", "degree")}, "elapsed": round(time.time() - one["began"], 1), "total": round(self._time_of(one), 1),
                                 "slot": self._slot(one), "stopping": one["run"] in self.stopping, "goes": one["goes"]})
             live, race = sum(one["ready"] for one in self.workers.values()), None
             if self.racing is not None or self.race_wanted is not None:
@@ -514,15 +561,16 @@ class Lab(Watching):
                 "engines": self.engines, "rungs": list(laws.RUNGS), "starts": list(run_path.STARTS), "at": time.time()}
 
     def _by_cell(self) -> tuple[dict, list[dict]]:
-        """How many runs there are of each status, in all and of each law at each size. One that is being saved to be paused counts as paused already, and one that is let go of no more."""
+        """How many runs there are of each status, in all and of each law at each size from each start; `own`: made with the engines the grid asks for. One that is being saved to be paused counts as paused already, and one that is let go of no more."""
         counts, cells = {}, {}
-        for row in self.store.ask("SELECT law, n, status, COUNT(*) AS count FROM runs GROUP BY law, n, status"):
+        for row in self.store.ask("SELECT law, n, start, engine, status, COUNT(*) AS count FROM runs GROUP BY law, n, start, engine, status"):
             counts[row["status"]] = counts.get(row["status"], 0) + row["count"]
-            cells.setdefault((row["law"], row["n"]), {"law": row["law"], "n": row["n"], "queued": 0, "running": 0, "paused": 0, "done": 0})[row["status"]] = row["count"]
+            cell = cells.setdefault((row["law"], row["n"], row["start"], row["engine"] == OWN_ENGINE), {"law": row["law"], "n": row["n"], "start": row["start"], "own": row["engine"] == OWN_ENGINE, "queued": 0, "running": 0, "paused": 0, "done": 0})
+            cell[row["status"]] = cell.get(row["status"], 0) + row["count"]
         for one in self.workers.values():
             then = self.stopping.get(one["run"])
             if then in ("paused", "cancelled"):
-                cell = cells[one["job"]["law"], one["job"]["n"]]
+                cell = cells[one["job"]["law"], one["job"]["n"], one["job"]["start"], one["job"]["engine"] == OWN_ENGINE]
                 cell["running"] -= 1
                 cell[then] = cell.get(then, 0) + 1
         return counts, list(cells.values())
@@ -560,17 +608,18 @@ class Lab(Watching):
         return total / max(1, self.wanted)
 
     def seeds_of(self, engine: str, start: str, law: str | None = None, n: int | None = None, *, curves: bool = False) -> list[dict]:
-        """One row a seed of each cell: its run without a limit if that is done, else the one that has gone furthest, done or not."""
+        """One row a seed of each cell and start: its run without a limit if that is done, else the one that has gone furthest, done or not."""
+        starts = self._starts(start)
         with self.lock:
             live = {one["run"]: one["goes"] for one in self.workers.values() if one["run"] is not None and one["goes"]}
         best: dict = {}
         where, values = ("", ()) if law is None else (" AND law=? AND n=?", (law, n))
-        for row in self.store.ask(f"SELECT id, law, n, seed, sweeps, seconds, until, status, first, result, goes{', curve' if curves else ''} FROM runs WHERE status IN ('done', 'queued', 'running', 'paused') AND engine=? AND start=?{where}", engine, start, *values):
+        for row in self.store.ask(f"SELECT id, law, n, seed, start, degree, sweeps, seconds, until, status, first, result, goes{', curve' if curves else ''} FROM runs WHERE status IN ('done', 'queued', 'running', 'paused') AND engine=? AND start IN ({', '.join('?' for _start in starts)}){where}", engine, *starts, *values):
             row["result"] = json.loads(row["result"]) if row["result"] else None
             row["goes"] = live.get(row["id"]) or (json.loads(row["goes"]) if row["goes"] else None)
             whole = row["status"] == "done" and not row["sweeps"] and not row["seconds"]
             rank = (whole, (row["result"] or row["goes"] or {}).get("sweeps", -1), row["id"])
-            key = (row["law"], row["n"], row["seed"])
+            key = (row["law"], row["n"], row["seed"], row["start"])
             if key not in best or rank > best[key][0]:
                 best[key] = (rank, row)
         return [row for _key, (_rank, row) in sorted(best.items(), key=lambda one: one[0][2])]
@@ -578,8 +627,9 @@ class Lab(Watching):
     def summary(self, engine: str, start: str) -> dict:
         cells: dict = {}
         for row in self.seeds_of(engine, start):
-            cell = cells.setdefault((row["law"], row["n"]), {"law": row["law"], "n": row["n"], "runs": [], "going": [], "asked": 0, "paused": 0})
+            cell = cells.setdefault((row["law"], row["n"]), {"law": row["law"], "n": row["n"], "runs": [], "going": [], "asked": 0, "paused": 0, "by_start": {}})
             cell["asked"] += 1
+            cell["by_start"][row["start"]] = cell["by_start"].get(row["start"], 0) + 1
             cell["paused"] += row["status"] == "paused"
             if row["result"] is not None:
                 cell["runs"].append((row, row["result"]))
@@ -593,10 +643,15 @@ class Lab(Watching):
             values = [value for value in values if value is not None]
             return round(statistics.median(values), digits) if values else None
         n, results, going = cell["n"], [result for _row, result in cell["runs"]], [goes for _row, goes in cell["going"]]
-        ends: dict[str, int] = {}
-        for result in results:
-            ends[result["end"]] = ends.get(result["end"], 0) + 1
-        order = sorted(ends.items(), key=lambda one: (one[0] in NOT_THERE, -one[1])) + ([("still going", len(going))] if going else [])
+        def ends_of(start: str | None = None) -> list:
+            ends: dict[str, int] = {}
+            for row, result in cell["runs"]:
+                if start in (None, row["start"]):
+                    ends[result["end"]] = ends.get(result["end"], 0) + 1
+            on_their_way = sum(start in (None, row["start"]) for row, _goes in cell["going"])
+            return sorted(ends.items(), key=lambda one: (one[0] in NOT_THERE, -one[1])) + ([("still going", on_their_way)] if on_their_way else [])
+        order = ends_of()
+        by_start = [{"start": start, "asked": asked, "reached": sum(result["reached"] for row, result in cell["runs"] if row["start"] == start), "ends": ends_of(start)} for start, asked in sorted(cell["by_start"].items())]
         probes = {}
         for probe in run_path.PROBES:
             good = [result["probes"][probe]["value"] for result in results if result["probes"][probe]["valid"]]
@@ -609,9 +664,9 @@ class Lab(Watching):
         bent = [result["curvature"] for result in results if result.get("curvature") is not None]
         cubes = [result["cubes"]["cubes_a_node"] for result in results if result.get("cubes")]
         there = [result for result in results if result["reached"]]
-        return {"law": cell["law"], "n": n, "asked": cell["asked"], "paused": cell["paused"], "going_paused": sum(row["status"] == "paused" for row, _goes in cell["going"]), "runs": len(results), "going": len(going), "reached": len(there), "ends": order,
-                "points": [{"id": row["id"], "seed": row["seed"], "above": None if result["above"] is None else round(result["above"] / n, 5), "end": result["end"], "cpu": result["cpu_run"], "sweeps": result["sweeps"]} for row, result in cell["runs"]]
-                + [{"id": row["id"], "seed": row["seed"], "above": None if goes["above"] is None else round(goes["above"], 5), "end": "still going", "cpu": goes["cpu"], "sweeps": goes["sweeps"], "going": True, "looks": goes.get("looks", leaning.OPEN), "share": goes.get("share", 0), "running": row["status"] == "running", "paused": row["status"] == "paused", "first": row["first"] > 0} for row, goes in cell["going"]],
+        return {"law": cell["law"], "n": n, "asked": cell["asked"], "paused": cell["paused"], "going_paused": sum(row["status"] == "paused" for row, _goes in cell["going"]), "runs": len(results), "going": len(going), "reached": len(there), "ends": order, "by_start": by_start,
+                "points": [{"id": row["id"], "seed": row["seed"], "start": row["start"], "degree": row["degree"], "above": None if result["above"] is None else round(result["above"] / n, 5), "end": result["end"], "cpu": result["cpu_run"], "sweeps": result["sweeps"]} for row, result in cell["runs"]]
+                + [{"id": row["id"], "seed": row["seed"], "start": row["start"], "degree": row["degree"], "above": None if goes["above"] is None else round(goes["above"], 5), "end": "still going", "cpu": goes["cpu"], "sweeps": goes["sweeps"], "going": True, "looks": goes.get("looks", leaning.OPEN), "share": goes.get("share", 0), "running": row["status"] == "running", "paused": row["status"] == "paused", "first": row["first"] > 0} for row, goes in cell["going"]],
                 "above_middle": middle([*(result["above"] / n for result in results if result["above"] is not None), *(goes["above"] for goes in going)], 5),
                 "cpu_middle": middle([*(result["cpu_run"] for result in results), *(goes["cpu"] for goes in going)], 2), "cpu_floor_middle": middle([result["cpu_run"] for result in there], 2),
                 "cpu_total": round(sum(result["cpu_run"] + result["cpu_probes"] for result in results) + sum(goes["cpu"] for goes in going), 1), "sweeps_middle": middle([one["sweeps"] for one in (*results, *going)], 0),
@@ -623,13 +678,13 @@ class Lab(Watching):
         out = []
         for row in self.seeds_of(engine, start, law, n, curves=True)[:200]:
             if row["result"] is not None:
-                out.append({"id": row["id"], "seed": row["seed"], "curve": json.loads(row["curve"]), "floor": row["result"]["floor_a_node"]})
+                out.append({"id": row["id"], "seed": row["seed"], "start": row["start"], "degree": row["degree"], "curve": json.loads(row["curve"]), "floor": row["result"]["floor_a_node"]})
             elif row["goes"] is not None:
-                out.append({"id": row["id"], "seed": row["seed"], "curve": row["goes"]["curve"], "floor": row["goes"]["floor_a_node"], "going": True})
+                out.append({"id": row["id"], "seed": row["seed"], "start": row["start"], "degree": row["degree"], "curve": row["goes"]["curve"], "floor": row["goes"]["floor_a_node"], "going": True})
         return {"curves": out}
 
     def run(self, run: int) -> dict:
-        found = self.store.ask("SELECT id, batch, law, n, seed, start, engine, sweeps, seconds, until, turns, first, status, began, ended, error, result, curve, goes, edges FROM runs WHERE id=?", run)
+        found = self.store.ask("SELECT id, batch, law, n, seed, start, degree, engine, sweeps, seconds, until, turns, first, status, began, ended, error, result, curve, goes, edges FROM runs WHERE id=?", run)
         if not found:
             raise ValueError("no such run")
         [row] = found
@@ -645,18 +700,18 @@ class Lab(Watching):
     def table(self) -> str:
         out = io.StringIO()
         sheet = csv.writer(out)
-        sheet.writerow(["run", "law", "formula", "beta", "n", "seed", "start", "engine", "sweep_limit", "sweeps", "stopped_because", "reached_floor", "end", "energy_a_node", "floor_a_node", "above_floor", "mean_degree", "share_at_target_degree", "pieces", "changes",
+        sheet.writerow(["run", "law", "formula", "beta", "n", "seed", "start", "start_mean_degree", "engine", "sweep_limit", "sweeps", "stopped_because", "reached_floor", "end", "energy_a_node", "floor_a_node", "above_floor", "mean_degree", "share_at_target_degree", "pieces", "changes",
                         "cpu_seconds", "probe_seconds", *[f"{probe}{part}" for probe in run_path.PROBES for part in ("", "_refusal")], "curvature", "cubes_a_node", "lab_build"])
         held = {law["id"]: law for law in self.laws(every=True)}
-        for row in self.store.ask("SELECT id, law, n, seed, start, engine, sweeps, result, goes FROM runs WHERE status='done' OR status IN ('queued', 'running', 'paused') AND goes IS NOT NULL ORDER BY law, n, seed, id"):
+        for row in self.store.ask("SELECT id, law, n, seed, start, degree, engine, sweeps, result, goes FROM runs WHERE status='done' OR status IN ('queued', 'running', 'paused') AND goes IS NOT NULL ORDER BY law, n, seed, id"):
             law = held[row["law"]]
             if row["result"] is None:
                 goes = json.loads(row["goes"])
-                sheet.writerow([row["id"], row["law"], laws.formula(law), laws.at_size(law, row["n"])["beta"], row["n"], row["seed"], row["start"], row["engine"], row["sweeps"] or "", goes["sweeps"], "still going", 0, "still going", goes["energy_a_node"], goes["floor_a_node"],
+                sheet.writerow([row["id"], row["law"], laws.formula(law), laws.at_size(law, row["n"])["beta"], row["n"], row["seed"], row["start"], 0 if row["start"] == "empty" else row["degree"] or "", row["engine"], row["sweeps"] or "", goes["sweeps"], "still going", 0, "still going", goes["energy_a_node"], goes["floor_a_node"],
                                 "" if goes["above"] is None else round(goes["above"] * row["n"], 6), goes["mean_degree"], "", "", goes["changes"], goes["cpu"]])
                 continue
             result = json.loads(row["result"])
-            sheet.writerow([row["id"], row["law"], laws.formula(law), laws.at_size(law, row["n"])["beta"], row["n"], row["seed"], row["start"], row["engine"], row["sweeps"] or "", result["sweeps"], result["reason"], int(result["reached"]), result["end"], result["energy_a_node"],
+            sheet.writerow([row["id"], row["law"], laws.formula(law), laws.at_size(law, row["n"])["beta"], row["n"], row["seed"], row["start"], 0 if row["start"] == "empty" else row["degree"] or "", row["engine"], row["sweeps"] or "", result["sweeps"], result["reason"], int(result["reached"]), result["end"], result["energy_a_node"],
                             result["floor_a_node"], result["above"], result["mean_degree"], result["right_degree"], result["pieces"], result["changes"], result["cpu_run"], result["cpu_probes"],
                             *[value for probe in run_path.PROBES for value in (result["probes"][probe]["value"], result["probes"][probe]["refusal"])], result.get("curvature"), (result.get("cubes") or {}).get("cubes_a_node"), result.get("lab_build")])
         return out.getvalue()
@@ -768,7 +823,7 @@ class Answers(BaseHTTPRequestHandler):
         if path == "/api/export.csv":
             return 30.0, (), lambda: (lab.table().encode("utf-8"), "text/csv; charset=utf-8", {"Content-Disposition": f'attachment; filename="{NAME}_runs.csv"'})
         if path in ("/api/summary", "/api/curves", "/api/forecast"):
-            engine, start = one_of("engine", "auto", {one["id"] for one in lab.engines}), one_of("start", "empty", run_path.STARTS)
+            engine, start = one_of("engine", "auto", {one["id"] for one in lab.engines}), one_of("start", TOGETHER, (TOGETHER, *run_path.STARTS))
             if path == "/api/summary":
                 return 3.0, (engine, start), told(lambda: lab.summary(engine, start))
             law, n = lab.law(given["law"])["id"], int(given["n"])
@@ -837,7 +892,7 @@ class Answers(BaseHTTPRequestHandler):
                 raise ValueError("send an object")
             if entering:
                 return self._json(self.door.enter(given))
-            ways = {"/api/start": lab.ask_for, "/api/stop": lab.stop, "/api/line": lab.line, "/api/delete": lab.delete, "/api/workers": lambda asked: lab.set_workers(asked["count"]), "/api/race": lab.ask_race, "/api/race/stop": lambda _asked: lab.stop_race(),
+            ways = {"/api/start": lab.ask_for, "/api/stop": lab.stop, "/api/line": lab.line, "/api/seeds": lab.seeds, "/api/delete": lab.delete, "/api/workers": lambda asked: lab.set_workers(asked["count"]), "/api/race": lab.ask_race, "/api/race/stop": lambda _asked: lab.stop_race(),
                     "/api/law": lab.add_law, "/api/law/look": lab.look_at_law, "/api/law/keep": lab.keep_law, "/api/first": lab.first, "/api/grow": lab.grow, "/api/study": lab.study.set, "/api/study/forget": lambda _asked: lab.study.forget(), "/api/law/drop": lambda asked: lab.drop_law(str(asked["id"])) or {"dropped": True}}
             if path not in ways:
                 return self._json({"error": "not found"}, 404)
