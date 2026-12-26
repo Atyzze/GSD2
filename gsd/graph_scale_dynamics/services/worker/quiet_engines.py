@@ -9,8 +9,8 @@ from graph_scale_dynamics.research import sheet_moves as S
 CONTRACT = "gsd-quiet-engines-1"
 COMPARED, SECONDS_COMPARED = 24, 2.0
 TOLD = ("last", "energy_change", "events", "chance_left", "taken", "ended")
-MAKERS = (S, B)
-SAID = (f"where the sheet engine makes a law's runs (to {S.LARGEST} nodes, on a processor with AVX-512), or the babe engine does (a283415b and laws that differ from it in what a degree costs, to {B.LARGEST:,} nodes), it takes the quiet engine's place, since its runs "
+MAKERS, SHEETS_TO = (S, B), 128
+SAID = (f"where the sheet engine makes a law's runs (to {S.LARGEST} nodes, on a processor with AVX-512), or the babe engine does (a283415b and laws that differ from it in what a degree costs, to {B.LARGEST:,} nodes), it takes the quiet engine's place (where both can, the sheet engine to {SHEETS_TO} nodes and the babe engine above, three to four times sooner at 256), since its runs "
         f"are the same to the last bit; each run compares the two over its first {COMPARED} changes, and where they are apart, or it cannot be built here, the quiet engine makes the run and the run's record says so")
 KINDS = Q.KINDS
 _COMPARED: set[str] = set()
@@ -36,7 +36,7 @@ def covers(spec: dict) -> bool:
 
 
 def of(spec: dict, n: int):
-    return next((engine for engine in MAKERS if engine.CONTRACT not in _LEFT and engine.covers(spec, n)), Q)
+    return next((engine for engine in (MAKERS if int(n) <= SHEETS_TO else MAKERS[::-1]) if engine.CONTRACT not in _LEFT and engine.covers(spec, n)), Q)
 
 
 def same(one: dict, other: dict) -> bool:
@@ -81,4 +81,4 @@ def chance(spec: dict, n: int, edges, **given) -> tuple[float | None, str]:
         return _leave(engine, f"{type(failed).__name__}: {failed}"[:300]).chance(spec, n, edges, **given), Q.CONTRACT
 
 
-__all__ = ["COMPARED", "CONTRACT", "KINDS", "MAKERS", "SAID", "chance", "covers", "forget", "left", "of", "run", "same"]
+__all__ = ["COMPARED", "CONTRACT", "KINDS", "MAKERS", "SAID", "SHEETS_TO", "chance", "covers", "forget", "left", "of", "run", "same"]
