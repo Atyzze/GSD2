@@ -7,10 +7,10 @@ const span = (s) => { if (s == null) return "?"; if (s < 1) return s.toFixed(2) 
 const num = (x, d = 2) => (x == null ? "\u2013" : Number(x).toFixed(d).replace("-", "\u2212"));
 const REFUSED = { NO_SCALING_WINDOW: "too small to read", EXPONENTIAL_GROWTH: "grows exponentially", GROWTH_UNDECIDED: "growth undecided", WINDOW_TOO_SHORT: "window too short", WALK_SATURATED: "walk fills the graph" };
 const refusal = (r) => REFUSED[r] || (r || "refused").toLowerCase().replaceAll("_", " ");
-const SLOTS = { d3: "var(--d3)", d4: "var(--d4)", d4n: "var(--d4n)", d5: "var(--d5)", d6: "var(--d6)" };
+const SLOTS = { d3: "var(--d3)", d4n: "var(--d4)", d5: "var(--d5)", d6: "var(--d6)" };
 const hue = (id) => SLOTS[id] || "var(--own)";
 const store = { get(k, d) { try { return localStorage.getItem("gsdlab-" + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem("gsdlab-" + k, v); } catch { /* a private window */ } } };
-const S = { state: null, summary: null, race: null, law: "d4", n: 64, engine: "auto", start: "empty", measure: "floor", seen: "", curves: null, form: false, raceLaw: "d4", picked: null };
+const S = { state: null, summary: null, race: null, law: "d4n", n: 64, engine: "auto", start: "empty", measure: "floor", seen: "", curves: null, form: false, raceLaw: "d4n", picked: null };
 
 async function ask(path, body) {
   const given = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };

@@ -2,7 +2,7 @@
 /* the dial */
 const heatOf = (l) => (l.card.spec.dynamics.zero_temperature ? "frozen: no temperature" : l.betas ? `beta ${Object.values(l.betas).join(", ")} at N = ${Object.keys(l.betas).map(big).join(", ")}` : `beta ${l.beta}`);
 const tooWarm = (l, n) => l.melts?.[n] > (l.betas?.[n] ?? l.beta);
-const ANGLES = { d3: -60, d4: -20, d5: 20, d6: 60 };
+const ANGLES = { d3: -60, d4n: -20, d5: 20, d6: 60 };
 function drawDial() {
   const laws = S.state.laws.filter((l) => l.id in ANGLES), ring = $("dialring"), at = (deg, r) => [200 + r * Math.sin(deg * Math.PI / 180), 200 - r * Math.cos(deg * Math.PI / 180)];
   if (!ring.childElementCount) {
@@ -37,7 +37,7 @@ function drawMatrix() {
   const sizes = [...new Set([...S.state.rungs, ...S.summary.cells.map((c) => c.n)])].sort((a, b) => a - b);
   let out = `<table class="matrix"><thead><tr><th>Law</th>${sizes.map((n) => `<th>N = ${big(n)}</th>`).join("")}</tr></thead><tbody>`;
   for (const law of S.state.laws) {
-    out += `<tr style="--hue:${hue(law.id)}"><th scope="row" data-law="${law.id}"><b>${esc(law.name)}${law.control ? ", the control" : ""}</b><span>${esc(law.aims)}</span></th>`;
+    out += `<tr style="--hue:${hue(law.id)}"><th scope="row" data-law="${law.id}"><b>${esc(law.name)}</b><span>${esc(law.aims)}</span></th>`;
     for (const n of sizes) {
       const c = cellOf(law.id, n);
       if (!c || !c.runs && !c.going) { out += c?.asked ? `<td data-n="${big(n)}"><button type="button" data-law="${law.id}" data-n="${n}" aria-pressed="${law.id === S.law && n === S.n}"><span class="sub">${big(c.asked)} waiting</span>${tooWarm(law, n) ? `<span class="sub warm">too warm: melts below beta ${law.melts[n]}</span>` : ""}</button></td>` : `<td class="none" data-n="${big(n)}">${tooWarm(law, n) ? `no runs: a sheet of this size melts at beta ${law.betas?.[n] ?? law.beta}` : "no runs"}</td>`; continue; }
@@ -82,7 +82,7 @@ $("ask").addEventListener("submit", async (e) => {
   catch (w) { said.className = "said wrong"; said.textContent = w.message; } finally { countRuns(); }
 });
 $("ownadd").onclick = async () => { const v = Object.fromEntries(["k", "anchor", "square", "overlap", "beta", "swap"].map((n) => [n, +$("ask").elements[n].value])), said = $("a-said"); said.className = "said"; try { const l = await ask("/api/law", v); said.textContent = `Added ${l.name}.`; await look(); countRuns(); } catch (w) { said.className = "said wrong"; said.textContent = w.message; } };
-$("a-laws").addEventListener("click", async (e) => { const id = e.target.dataset.drop; if (!id) return; e.preventDefault(); try { await ask("/api/law/drop", { id }); if (S.law === id) S.law = "d4"; S.seen = ""; await look(); countRuns(); } catch (w) { $("a-said").className = "said wrong"; $("a-said").textContent = w.message; } });
+$("a-laws").addEventListener("click", async (e) => { const id = e.target.dataset.drop; if (!id) return; e.preventDefault(); try { await ask("/api/law/drop", { id }); if (S.law === id) S.law = "d4n"; S.seen = ""; await look(); countRuns(); } catch (w) { $("a-said").className = "said wrong"; $("a-said").textContent = w.message; } });
 $("workers").addEventListener("change", (e) => ask("/api/workers", { count: +e.target.value }).then(look));
 function spark(goes, floor) {
   if (!goes?.curve?.length || floor == null) return ""; const c = goes.curve, W = 300, H = 46, far = Math.log10(Math.max(10, c.at(-1)[0])), top = Math.max(0.05, ...c.filter((p) => p[0] > 20 || c.length < 6).map((p) => p[1] - floor));
@@ -98,41 +98,71 @@ $("batches").addEventListener("click", async (e) => { const { stop, delete: gone
 async function drawFailed() { const k = S.state.counts.failed || 0; if (!k) { $("failed").innerHTML = ""; return; } const f = await ask("/api/failed"); $("failed").innerHTML = `<h2>Failed</h2>${f.runs.slice(0, 8).map((r) => `<details class="batch"><summary>${esc(r.law)}, N = ${big(r.n)}, seed ${r.seed}: ${esc((r.error || "").split("\n")[0])}</summary><pre style="white-space:pre-wrap;font-size:.8rem">${esc(r.error)}</pre></details>`).join("")}`; }
 
 /* the engine page */
-const ORDER = ["python", "rust", "c", "base_asm", "vector", "quiet_moves", "sheet_moves", "babe_moves", "sampler"], RACED = [1000, 64000, 4096000];
-const raceDot = (k) => (k === 0 ? `fill="var(--panel)"` : k === 1 ? `fill="var(--panel)" style="fill:color-mix(in srgb,var(--hue) 45%,var(--panel))"` : `fill="var(--hue)"`);
+const RACERS = { auto: ["var(--ink)", "", 3], sampler: ["var(--k1)", "", 2], sheet_moves: ["var(--k2)", "", 2], babe_moves: ["var(--k3)", "", 2], quiet_moves: ["var(--k4)", "5 4", 2], vector: ["var(--rest)", "", 1.5], base_asm: ["var(--rest)", "", 1.5], c: ["var(--rest)", "", 1.5], rust: ["var(--rest)", "", 1.5], python: ["var(--rest)", "2 3", 1.5] };
+const FROM = { empty: "the empty graph", random: "a random graph" };
+function raceAsked() {
+  const on = (name) => [...document.querySelectorAll(`[name=${name}]:checked`)].map((i) => i.value);
+  return { laws: on("rl"), sizes: on("rn").map(Number), starts: on("rs"), seconds: +$("r-seconds").value, seeds: +$("r-seeds").value };
+}
+async function raceLength() {
+  const q = raceAsked(), said = $("racelong"); $("racego").disabled = !S.state.race && !(q.laws.length && q.sizes.length && q.starts.length);
+  if ($("racego").disabled) { said.textContent = "Choose at least one law, one size and one start."; return; }
+  try { const r = await ask(`/api/race/length?laws=${q.laws}&sizes=${q.sizes}&starts=${q.starts}&seconds=${q.seconds}&seeds=${q.seeds}`); said.textContent = `Takes at most ${span(r.seconds)} on ${r.cores} core${r.cores > 1 ? "s" : ""}; your runs wait meanwhile.`; } catch (w) { said.textContent = w.message; }
+}
 function drawRaceForm() {
   if ($("raceask").childElementCount) return;
-  $("raceask").innerHTML = S.state.laws.map((l) => `<label><input type="checkbox" name="rl" value="${l.id}" ${l.own ? "" : "checked"}>${esc(l.name)}</label>`).join("") + S.state.rungs.map((n) => `<label><input type="checkbox" name="rn" value="${n}" checked>N = ${big(n)}</label>`).join("") + `<button type="button" id="racego">Race the engines</button>`;
-  $("racego").onclick = async () => { const said = $("racesaid"); said.className = "said"; try { if (S.state.race) await ask("/api/race/stop", {}); else await ask("/api/race", { laws: [...document.querySelectorAll("[name=rl]:checked")].map((i) => i.value), sizes: [...document.querySelectorAll("[name=rn]:checked")].map((i) => +i.value) }); await look(); } catch (w) { said.className = "said wrong"; said.textContent = w.message; } };
+  const box = (name, value, text, on) => `<label><input type="checkbox" name="${name}" value="${value}" ${on ? "checked" : ""}>${esc(text)}</label>`, pick = (id, all, on, word) => `<select id="${id}">${all.map((v) => `<option value="${v}" ${v === on ? "selected" : ""}>${word(v)}</option>`).join("")}</select>`;
+  $("raceask").innerHTML = `<div>${S.state.laws.map((l) => box("rl", l.id, l.name, l.control)).join("")}</div><div>${S.state.rungs.map((n) => box("rn", n, `N = ${big(n)}`, true)).join("")}</div><div>${Object.entries(FROM).map(([id, said]) => box("rs", id, `from ${said}`, true)).join("")}</div><div><label>Time each ${pick("r-seconds", [10, 30, 120, 600], 30, (v) => (v < 60 ? `${v} s` : `${v / 60} min`))}</label><label>Seeds ${pick("r-seeds", [1, 3, 5, 10], 3, String)}</label><button type="button" id="racego">Race the engines</button><span class="hint" id="racelong"></span></div>`;
+  $("raceask").onchange = raceLength; raceLength();
+  $("racego").onclick = async () => { const said = $("racesaid"); said.className = "said"; try { if (S.state.race) await ask("/api/race/stop", {}); else await ask("/api/race", raceAsked()); await look(); } catch (w) { said.className = "said wrong"; said.textContent = w.message; } };
 }
+const average = (all) => all.reduce((a, b) => a + b, 0) / all.length;
+/* what one engine came to from one start: the time it takes to the lowest energy is all its time over the times it got there, so that a seed that did not counts too */
+function raceSum(rows) {
+  const ran = rows.filter((r) => !r.error); if (!ran.length) return rows.length ? { error: rows[0].error } : null;
+  const there = ran.filter((r) => r.reached != null), spent = (r) => r.reached ?? r.curve.at(-1)[0], whole = ran.reduce((a, r) => a + spent(r), 0);
+  return { seeds: ran.length, there: there.length, typical: there.length ? whole / there.length : null, above: average(ran.map((r) => r.energy - (r.lowest ?? 0))), sweeps: ran.reduce((a, r) => a + r.sweeps, 0) / whole, limit: ran[0].seconds, times: there.map((r) => r.reached).sort((a, b) => a - b) };
+}
+const raceFirst = (sums) => Object.entries(sums).filter(([, q]) => q && !q.error).sort(([, a], [, b]) => (b.there === b.seeds) - (a.there === a.seeds) || (b.there > 0) - (a.there > 0) || (a.there ? a.typical - b.typical : a.above - b.above));
 async function drawRace() {
-  drawRaceForm(); const st = S.state, said = $("racesaid");
-  $("racego").textContent = st.race ? "Stop the race" : "Race the engines";
-  if (st.race) { said.className = "said"; said.textContent = st.race.waiting ? "Saving the runs under way, so the race has the machine to itself." : `Racing: ${st.race.rows} times taken in ${span(st.race.elapsed)}.`; } else if (!said.classList.contains("wrong")) said.textContent = S.race?.made ? `Last raced on ${S.race.processor}, ${new Date(S.race.made * 1000).toLocaleString()}.` : "Not raced yet on this machine.";
-  S.race = await ask("/api/race"); const rows = S.race.rows.filter((r) => ORDER.includes(r.engine)); for (const r of S.race.live || []) { const at = rows.findIndex((o) => o.law === r.law && o.n === r.n && o.age === r.age && o.engine === r.engine); if (at < 0) rows.push(r); else rows[at] = r; }
-  const has = st.laws.filter((l) => rows.some((r) => r.law === l.id)); if (has.length && !has.some((l) => l.id === S.raceLaw)) S.raceLaw = has[0].id;
+  drawRaceForm(); const st = S.state, said = $("racesaid"), go = st.race ? "Stop the race" : "Race the engines";
+  if ($("racego").textContent !== go) { $("racego").textContent = go; raceLength(); }
+  S.race = await ask(`/api/race?law=${S.raceLaw}`); const has = st.laws.filter((l) => S.race.laws?.includes(l.id));
+  if (has.length && !has.some((l) => l.id === S.raceLaw)) { S.raceLaw = has[0].id; S.race = await ask(`/api/race?law=${S.raceLaw}`); }
+  if (st.race) { said.className = "said"; said.textContent = st.race.waiting ? "Saving the runs under way, so the race has the machine to itself." : `Racing for ${span(st.race.elapsed)}, at most ${span(st.race.at_most)}: ${big(st.race.rows)} races run so far.`; } else if (!said.classList.contains("wrong")) said.textContent = S.race.made ? !S.race.rows.length && S.race.error ? `The race ended before anything was timed: ${S.race.error}.` : `Last raced on ${S.race.processor}, ${new Date(S.race.made * 1000).toLocaleString()}.${S.race.error ? ` It ended early: ${S.race.error}.` : ""}` : "Not raced yet on this machine.";
   $("racelaws").innerHTML = has.map((l) => `<button type="button" data-racelaw="${l.id}" aria-pressed="${l.id === S.raceLaw}">${esc(l.name)}</button>`).join("");
-  const mine = rows.filter((r) => r.law === S.raceLaw), sizes = [...new Set(mine.map((r) => r.n))].sort((a, b) => a - b), label = (id) => st.engines.find((e) => e.id === id)?.label || id;
-  if (!mine.length) { $("racechart").innerHTML = $("racetable").innerHTML = ""; } else {
-    const all = rows.filter((r) => r.a_second).map((r) => Math.log10(r.a_second)), lo = Math.floor(Math.min(...all)), hi = Math.ceil(Math.max(...all));
-    $("racechart").innerHTML = `<p class="legend" style="--hue:${hue(S.raceLaw)}">${RACED.filter((a) => mine.some((r) => r.age === a)).map((a) => `<span><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" ${raceDot(RACED.indexOf(a))} stroke="var(--hue)" stroke-width="2"/></svg> graph after ${big(a)} sweeps</span>`).join("")}</p><div class="panels" style="--hue:${hue(S.raceLaw)}">${sizes.map((n) => racePanel(mine.filter((r) => r.n === n), n, lo, hi, label)).join("")}</div>`;
-    const agesOf = (n) => RACED.filter((a) => mine.some((r) => r.n === n && r.age === a));
-    const us = (r) => !r ? "" : r.error ? `<span data-tip="${esc(r.error)}">failed</span>` : r.a_change ? `${r.a_change >= 1000 ? num(r.a_change / 1000, 1) + " ms" : num(r.a_change, r.a_change < 10 ? 2 : 0) + " \u00b5s"} a change` : `${short(r.a_second)} tries/s`;
-    $("racetable").innerHTML = `<div class="scroll"><table class="plain"><thead><tr><th>Engine</th>${sizes.map((n) => agesOf(n).map((a, i) => `<th>${i ? "" : `N = ${big(n)}, `}after ${big(a)}</th>`).join("")).join("")}<th>Same graph</th></tr></thead><tbody>${ORDER.filter((e) => mine.some((r) => r.engine === e)).map((e) => { const own = mine.filter((r) => r.engine === e), told = own.filter((r) => r.same != null); return `<tr><td>${esc(label(e))}</td>${sizes.map((n) => agesOf(n).map((a) => `<td>${us(own.find((r) => r.n === n && r.age === a))}</td>`).join("")).join("")}<td>${told.length ? (told.every((r) => r.same) ? "yes, to the last link" : `<b style="color:var(--bad)">no, on ${told.filter((r) => !r.same).length}</b>`) : "own random numbers"}</td></tr>`; }).join("")}</tbody></table></div>`;
-  }
+  const mine = S.race.rows.filter((r) => r.engine in RACERS), label = (id) => st.engines.find((e) => e.id === id)?.label || id, sizes = [...new Set(mine.map((r) => r.n))].sort((a, b) => a - b), names = Object.keys(RACERS).filter((e) => mine.some((r) => r.engine === e));
+  const mark = ([ink, dash, wide]) => `<svg viewBox="0 0 22 8"><path d="M0 4H22" stroke="${ink}" stroke-width="${wide}" stroke-dasharray="${dash}"/></svg>`;
+  $("racechart").innerHTML = mine.length ? `<p class="legend racers">${names.map((e) => `<span>${mark(RACERS[e])} ${esc(label(e))}</span>`).join("")}</p>` + sizes.map((n) => raceSize(mine.filter((r) => r.n === n), n, names, label)).join("") : "";
   const ofKind = (kind) => st.engines.filter((e) => e.kind === kind), here = (e) => (e.available ? "yes" : `<span style="color:var(--bad)">no: ${esc(e.why)}</span>`);
   $("enginelist").innerHTML = `<div class="scroll"><table class="plain enginetable"><thead><tr><th>Engine</th><th>Written in</th><th>Best for</th><th>Weak at</th><th>To N =</th><th>Runs here</th></tr></thead>
     <tbody><tr class="kind"><th colspan="6">What a run can be made with</th></tr>${ofKind("mix").map((e) => `<tr><td><b>${esc(e.label)}</b>${e.id === "auto" ? "<small>every run, unless you choose another</small>" : ""}</td><td colspan="4">${esc(e.about)}</td><td>${here(e)}</td></tr>`).join("")}</tbody>
     ${[["no refused move", "Engines that skip the refused moves"], ["every try", "Engines that make every move, the refused ones too; a run can also be made with one of these alone"]].map(([kind, said]) => `<tbody><tr class="kind"><th colspan="6">${said}</th></tr>${ofKind(kind).map((e) => `<tr><td><b>${esc(e.label)}</b></td><td>${esc(e.written)}</td><td>${esc(e.best)}</td><td>${esc(e.weak)}</td><td>${e.to ? big(e.to) : "any"}</td><td>${here(e)}</td></tr>`).join("")}</tbody>`).join("")}</table></div>`;
 }
-function racePanel(rows, n, lo, hi, label) {
-  const names = ORDER.filter((e) => rows.some((r) => r.engine === e && r.a_second)), W = 330, L = 96, R = 14, row = 24, H = names.length * row + 50, x = (v) => L + (W - L - R) * (Math.log10(v) - lo) / (hi - lo); let out = "";
-  for (let p = lo; p <= hi; p++) out += `<path class="ax" d="M${x(10 ** p)} 6V${H - 32}"/>` + ((p - lo) % 3 === 0 ? `<text x="${x(10 ** p)}" y="${H - 16}" text-anchor="middle">${short(10 ** p)}</text>` : "");
-  names.forEach((e, i) => { const y = 18 + i * row, all = RACED.map((a) => rows.find((r) => r.engine === e && r.age === a && r.a_second)); out += `<text x="${L - 10}" y="${y + 4}" text-anchor="end" style="fill:var(--ink)">${esc(label(e))}</text>`; const far = all.filter(Boolean).map((r) => x(r.a_second)); if (far.length > 1) out += `<path d="M${Math.min(...far)} ${y}H${Math.max(...far)}" stroke="var(--hue)" stroke-width="2" opacity=".45"/>`; all.forEach((r, k) => { if (r) out += `<circle cx="${x(r.a_second)}" cy="${y}" r="5.5" ${raceDot(k)} stroke="var(--hue)" stroke-width="2" data-tip="${esc(label(e))}, graph after ${big(r.age)} sweeps: ${short(r.a_second)} tries a second${r.a_change ? `, ${num(r.a_change, 2)} \u00b5s a change` : ""}"/>`; }); });
-  const last = Math.max(...rows.map((r) => r.age)), rate = (e) => rows.find((r) => r.engine === e && r.age === last)?.a_second, best = [...names].sort((a, b) => (rate(b) || 0) - (rate(a) || 0))[0], base = ["vector", "base_asm", "c"].find(rate);
-  return `<figure><h3>N = ${big(n)}</h3><p class="fast">${base && rate(best) ? (best === base ? `${esc(label(best))} is the fastest; no engine that skips refused moves is faster here.` : `${esc(label(best))} is the fastest after ${big(last)} sweeps: ${big(+(rate(best) / rate(base)).toPrecision(2))} times ${esc(label(base))}.`) : ""}</p><svg viewBox="0 0 ${W} ${H}" width="100%">${out}<text x="${W - R}" y="${H - 1}" text-anchor="end">tries a second, one core</text></svg></figure>`;
+function raceSize(rows, n, names, label) {
+  const starts = Object.keys(FROM).filter((s) => rows.some((r) => r.start === s)), sums = Object.fromEntries(starts.map((s) => [s, Object.fromEntries(names.map((e) => [e, raceSum(rows.filter((r) => r.start === s && r.engine === e))]))]));
+  const known = rows.some((r) => r.lowest != null), ranks = Object.fromEntries(starts.map((s) => [s, raceFirst(sums[s])])), limit = Math.max(...rows.map((r) => r.seconds || 0));
+  const first = starts.map((s) => { const [e, q] = ranks[s][0] || []; return !q ? "" : q.there ? `From ${FROM[s]} <b>${esc(label(e))}</b> is first at the lowest energy, after ${span(q.typical)} a seed.` : `From ${FROM[s]} none is at the lowest energy in ${span(limit)}; <b>${esc(label(e))}</b> comes closest, ${num(q.above, 3)} a node above it.`; }).join(" ");
+  const cell = (q) => (!q ? "<td></td>" : q.error ? `<td class="far" data-tip="${esc(q.error)}">failed</td>` : q.there ? `<td data-tip="${q.times.map((t) => span(t)).join(", ")}"><b>${span(q.typical)}</b>${q.there < q.seeds ? ` <small>${q.there} of ${q.seeds} seeds got there</small>` : ""}</td>` : `<td class="far">not in ${span(q.limit)}: ${num(q.above, q.above < 1 ? 3 : 1)} above</td>`);
+  const order = [...names].filter((e) => starts.some((s) => sums[s][e])).sort((a, b) => average(starts.map((s) => { const at = ranks[s].findIndex(([e]) => e === a); return at < 0 ? 99 : at; })) - average(starts.map((s) => { const at = ranks[s].findIndex(([e]) => e === b); return at < 0 ? 99 : at; })));
+  const pace = (e) => { const all = starts.map((s) => sums[s][e]).filter((q) => q && !q.error); return all.length ? `${short(average(all.map((q) => q.sweeps)))}` : ""; };
+  const kinds = [["quiet_moves", "sheet_moves", "babe_moves"], ["vector", "base_asm", "c", "rust", "python"]].map((kind) => { const seen = {}; for (const r of rows) if (kind.includes(r.engine) && r.first) (seen[r.start + r.seed] ??= new Set()).add(r.first); return Object.values(seen); }).flat(), apart = kinds.filter((k) => k.size > 1).length;
+  return `<section class="racesize"><h3>N = ${big(n)}</h3><p class="fast">${known ? first : "GSD knows no lowest energy for this law, so the energies are as they are."}</p><div class="panels">${starts.map((s) => raceChart(rows.filter((r) => r.start === s), names, label, FROM[s], limit)).join("")}</div>
+    <div class="scroll"><table class="plain"><thead><tr><th>Engine</th>${starts.map((s) => `<th>At the lowest from ${FROM[s]} after</th>`).join("")}<th>Sweeps a second</th></tr></thead><tbody>${order.map((e) => `<tr><td>${esc(label(e))}</td>${starts.map((s) => cell(sums[s][e])).join("")}<td>${pace(e)}</td></tr>`).join("")}</tbody></table></div>${apart ? `<p style="color:var(--bad)">${apart} times engines that should make the same run did not.</p>` : ""}</section>`;
 }
-
+function raceChart(rows, names, label, from, limit) {
+  const W = 640, H = 250, L = 52, R = 14, T = 10, base = H - 40, t0 = -3, t1 = Math.log10(limit || 30), low = -3, high = 2, zero = base, x = (s) => L + (W - L - R) * (Math.log10(Math.max(s, 0.001)) - t0) / (t1 - t0), y = (v) => (v <= 0 ? zero : T + (base - 16 - T) * (high - Math.min(high, Math.max(low, Math.log10(v)))) / (high - low));
+  let out = `<path class="ax" d="M${L} ${zero}H${W - R}" style="stroke:var(--soft)"/><text x="${L - 6}" y="${zero + 4}" text-anchor="end">lowest</text>`;
+  for (let p = -3; p <= Math.floor(t1); p++) out += `<path class="ax" d="M${x(10 ** p)} ${T}V${base}"/><text x="${x(10 ** p)}" y="${base + 16}" text-anchor="middle">${p < 0 ? 10 ** p : big(10 ** p)} s</text>`;
+  for (let p = -2; p <= 2; p++) out += `<text x="${L - 6}" y="${y(10 ** p) + 4}" text-anchor="end">${10 ** p}</text>`;
+  for (const e of [...names].reverse()) {
+    const own = rows.filter((r) => r.engine === e && !r.error); if (!own.length) continue;
+    const above = (r, t) => { let v = r.curve[0]?.[1] ?? r.energy; for (const [at, energy] of r.curve) if (at <= t * 1.0001) v = energy; else break; return v - (r.lowest ?? 0); }, times = [...new Set(own.flatMap((r) => r.curve.map(([at]) => at)))].sort((a, b) => a - b), path = times.map((t) => [t, average(own.map((r) => { const v = above(r, t); return v < 1e-6 ? 0 : v; }))]), [ink, dash, wide] = RACERS[e];
+    const d = path.map(([t, v], i) => `${i ? "L" : "M"}${x(t).toFixed(1)} ${y(v).toFixed(1)}`).join(""), end = path.at(-1), all = own.every((r) => r.reached != null), tip = `${label(e)} from ${from}: ${all ? `every seed at the lowest energy after ${span(end[0])}` : `${num(end[1], 3)} a node above the lowest after ${span(end[0])}, the mean of ${own.length} seed${own.length > 1 ? "s" : ""}`}`;
+    out += `<path d="${d}" fill="none" stroke="${ink}" stroke-width="${wide}" stroke-dasharray="${dash}" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="transparent" stroke-width="12" data-tip="${esc(tip)}"/>` + (all ? `<circle cx="${x(end[0])}" cy="${zero}" r="5" fill="${ink}" stroke="var(--panel)" stroke-width="2" data-tip="${esc(tip)}"/>` : "");
+  }
+  return `<figure><h4>From ${from}</h4><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Energy above the lowest against processor time, from ${from}">${out}<text x="${W - R}" y="${H - 4}" text-anchor="end">processor time, one core</text><text x="${L}" y="${H - 4}">energy a node above the lowest</text></svg></figure>`;
+}
 /* the top line, and the beat */
 function tellBuild(who) {
   if (S.build && S.build !== who.lab) { location.reload(); return; } /* another build of the lab answers now: its own page goes with it */
@@ -176,8 +206,8 @@ document.addEventListener("change", (e) => { if (e.target.matches("[data-rows]")
 $("f-engine").onchange = (e) => { S.engine = e.target.value; look(); }; $("f-start").onchange = (e) => { S.start = e.target.value; look(); };
 $("theme").onclick = () => { const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; document.documentElement.dataset.theme = dark ? "light" : "dark"; store.set("theme", document.documentElement.dataset.theme); readColours(); };
 const theme = store.get("theme", ""); if (theme) document.documentElement.dataset.theme = theme;
-S.law = store.get("law", "d4"); S.n = +store.get("n", 64) || 64;
+S.law = store.get("law", "d4n"); S.n = +store.get("n", 64) || 64;
 readColours(); matchMedia("(prefers-color-scheme: dark)").addEventListener("change", readColours);
 dialShape = new Player($("shape"), COLOURS); big3d = new Player($("graphcanvas"), COLOURS, { zoom: true, ontick: tickOpen });
-look().then(() => { if (S.state && !S.state.laws.some((l) => l.id === S.law)) S.law = "d4"; turn(); });
+look().then(() => { if (S.state && !S.state.laws.some((l) => l.id === S.law)) S.law = "d4n"; turn(); });
 setInterval(() => { if (!document.hidden) look(); }, 1500);

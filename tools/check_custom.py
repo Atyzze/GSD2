@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lab import laws, leaning, runner  # noqa: E402
 from graph_scale_dynamics.engine import engine as E  # noqa: E402
 
-BABE = laws.spec(next(law for law in laws.BUILT_IN if law.get("control")))
+BABE = laws.spec(laws.CONTROL)
 NAMES = [  # beta at 256 nodes, how it follows N, the first letters of the name, and beta at 64, 256, 1,024 and 4,096 nodes
     (4.0, None, "a283415b10db", (4.0, 4.0, 4.0, 4.0)),
     (4.0, {"scale": "power", "p": 0}, "a283415b10db", (4.0, 4.0, 4.0, 4.0)),

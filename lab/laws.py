@@ -12,8 +12,6 @@ RUNGS = (64, 256, 1024, 4096)
 BUILT_IN = [
     {"id": "d3", "k": 3, "anchor": 5.0, "square": 6.0, "overlap": 1.0, "beta": 4.0, "swap": 0.15, "name": "Degree 3",
      "aims": "separate cubes", "about": "Three links a node: only a cube reaches the floor."},
-    {"id": "d4", "k": 4, "anchor": 5.0, "square": 6.0, "overlap": 1.0, "beta": 4.0, "swap": 0.15, "name": "Degree 4", "control": True,
-     "aims": "tori and Klein bottles", "about": "The control, exactly as GSD has it."},
     {"id": "d5", "k": 5, "anchor": 5.0, "square": 6.0, "overlap": 1.0, "beta": 4.0, "swap": 0.15, "name": "Degree 5",
      "aims": "negatively curved surfaces", "about": "Five links a node: a sheet closes only with Euler number \u2212N/4."},
     {"id": "d6", "k": 6, "anchor": 10.0, "square": 14.0, "overlap": 1.0, "beta": 4.0, "swap": 0.15, "name": "Degree 6",
@@ -21,6 +19,8 @@ BUILT_IN = [
 ]
 
 
+CONTROL = {"id": "d4", "k": 4, "anchor": 5.0, "square": 6.0, "overlap": 1.0, "beta": 4.0, "swap": 0.15, "name": "Degree 4 at beta 4", "aims": "tori and Klein bottles", "about": "GSD's a283415b, at one temperature for every size."}
+RETIRED = (CONTROL["id"],)  # no law of the page since build 10: at beta 4 a sheet of 1,024 nodes melts. Its energy is that of the degree 4 law, and what it was run on stays in the data
 COUPLED = (0.9, 0.55)  # beta(N) = 0.9 + 0.55 ln N: down the middle of the flat valley in which every seed closes soonest (beta 3.0 to 3.6 at N = 64, 3.8 to 4.1 at N = 256), 7 to 16% colder than melting from 64 to 4,096 nodes
 MELTS = {64: 2.74, 100: 3.00, 144: 3.34, 256: 3.53, 1024: 4.40, 4096: 4.86}  # the beta at which a sheet of so many nodes melts under the degree-4 law, by lab/melting.py's method
 
@@ -152,9 +152,8 @@ def custom(given: dict) -> dict:
 
 
 def makes_sheets(law: dict) -> bool:
-    """Has it the control's energy, so that the melting points measured (MELTS) say where its sheets melt?"""
-    control = next(one for one in BUILT_IN if one.get("control"))
-    return not is_frozen(law) and as_the_dial(whole(law)) == {key: control[key] for key in ("k", "anchor", "square", "overlap")}
+    """Has it the degree 4 law's energy, so that the melting points measured (MELTS) say where its sheets melt?"""
+    return not is_frozen(law) and as_the_dial(whole(law)) == {key: CONTROL[key] for key in ("k", "anchor", "square", "overlap")}
 
 
 def is_frozen(law: dict) -> bool:
@@ -235,11 +234,11 @@ def floor(law: dict, n: int | None = None) -> float | None:
         return None
 
 
-def _colder_with_size() -> dict:
-    """The control's energy at the coupled beta: 3.95 at 256 nodes, and 0.55 more for each e-fold of them, which is 0.9 + 0.55 ln N."""
-    found = spec(next(law for law in BUILT_IN if law.get("control")))
+def _degree_4() -> dict:
+    """CONTROL's energy at the coupled beta: 3.95 at 256 nodes, and 0.55 more for each e-fold of them, which is 0.9 + 0.55 ln N."""
+    found = spec(CONTROL)
     found["dynamics"].update(beta=coupled(BETA_AT), beta_scale={"scale": PLUS, "r": COUPLED[1]})
-    return {**custom(found), "id": "d4n", "by_size": True, "name": "Degree 4, colder with size", "aims": "the same, at every size", "about": "The control's energy at \u03b2 = 0.9 + 0.55 ln N: a larger sheet melts sooner, so it is grown colder."}
+    return {**custom(found), "id": "d4n", "by_size": True, "control": True, "name": "Degree 4", "aims": "tori and Klein bottles", "about": "Grown colder the larger it is, at \u03b2 = 0.9 + 0.55 ln N, since a larger sheet melts sooner."}
 
 
-BUILT_IN.insert(2, _colder_with_size())
+BUILT_IN.insert(1, _degree_4())

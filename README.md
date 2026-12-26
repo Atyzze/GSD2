@@ -12,7 +12,7 @@ uv run python run.py
 
 Then open http://127.0.0.1:8770. It needs Python 3.12 or newer and a C compiler (`cc`, `gcc` or `clang`); uv fetches numpy and scipy. GSD's engines are built on first use, into `gsd/var/engines/`.
 
-**It starts from nothing.** No results come with it and it looks for none. The first start asks for 100 seeds of each law at 64, 256, 1,024 and 4,096 nodes and begins to compute; the page fills as they end. (The control only at 64 and 256: at its β of 4 a sheet of 1,024 nodes melts. "Degree 4, colder with size" takes its place there.) Everything it shows was made on this machine, in this folder's `data/`, which git ignores.
+**It starts from nothing.** No results come with it and it looks for none. The first start asks for 100 seeds of each law at 64, 256, 1,024 and 4,096 nodes and begins to compute; the page fills as they end. Everything it shows was made on this machine, in this folder's `data/`, which git ignores.
 
 Ctrl+C saves the runs under way. At the next start they wait for a press on **Go on**, and then go on from the same move. To update: Ctrl+C, `git pull`, start again; your runs stay. The lab's build number (`BUILD_NUMBER`) stands beside its name on the page and is kept with every result.
 
@@ -57,7 +57,7 @@ The fourth tab holds two studies of the degree-4 law; the switch at its top choo
 
 A larger graph has more ways to be disordered, so its sheets melt sooner, and it has to be grown colder. The lab couples the two:
 
-**β(N) = 0.9 + 0.55 ln N**, which is 3.19, 3.95, 4.71 and 5.47 at N = 64, 256, 1,024 and 4,096: 0.76 more for every four times the nodes. The law **Degree 4, colder with size** runs at it.
+**β(N) = 0.9 + 0.55 ln N**, which is 3.19, 3.95, 4.71 and 5.47 at N = 64, 256, 1,024 and 4,096: 0.76 more for every four times the nodes. The law **Degree 4** runs at it.
 
 It goes down the middle of the flat valley in which every seed closes soonest: β 3.0 to 3.6 at N = 64, 3.8 to 4.1 at N = 256. Warmer than the valley sheets soon melt; colder, every step that costs energy takes longer. The valley gets narrower with N. The coupled β lies 7 to 16% above the melting β of each size measured so far (2.74, 3.00, 3.34, 3.53, 4.40 and 4.86 at 64, 100, 144, 256, 1,024 and 4,096 nodes; the last one the least sure).
 
@@ -95,27 +95,28 @@ The fifth tab is GSD's law card and its editor. It opens on the known degree-4 l
 | × ln N / ln 256, and its inverse | β ln N / ln 256 | `log_N`, `inv_log_N` |
 | × 256/N, × √(256/N) | β 256/N | `inv_N`, `inv_sqrt_N` |
 
-The ratio is typed as r or p, or as what four times the nodes do to β. For a law with the control's energy the page also says at which β a sheet of each size melts, and warns where the law is warmer than that. "Temperature by size" under Optimizations has a button that puts its coupling on the card.
+The ratio is typed as r or p, or as what four times the nodes do to β. For a law with the energy of Degree 4 the page also says at which β a sheet of each size melts, and warns where the law is warmer than that. "Temperature by size" under Optimizations has a button that puts its coupling on the card.
 
 A coupled law is a law of its own, with its own hash. GSD reads the same file from its pull request 220 on, and the same seed gives the same graph there. Where GSD knows no lowest energy for a law, its runs end by GSD's own rule instead of at the floor.
 
 ## The laws
 
-These five come with the lab. The energy of all is `anchor (d-k)^2 - square [ind] + overlap [pairs of squares on a link]`, at beta 4 (but for the third row), with GSD's 42.5% add, 42.5% delete, 15% swap.
+These four come with the lab. The energy of all is `anchor (d-k)^2 - square [ind] + overlap [pairs of squares on a link]`, at beta 4 (but for Degree 4), with GSD's 42.5% add, 42.5% delete, 15% swap.
 
 | Law | k | anchor | square | overlap | Aims at |
 |---|---|---|---|---|---|
 | Degree 3 | 3 | 5 | 6 | 1 | separate cubes |
-| Degree 4, the control | 4 | 5 | 6 | 1 | tori and Klein bottles (your `a283415b`) |
-| Degree 4, colder with size | 4 | 5 | 6 | 1 | the same, at a beta that follows N |
+| Degree 4 | 4 | 5 | 6 | 1 | tori and Klein bottles, at a beta that follows N |
 | Degree 5 | 5 | 5 | 6 | 1 | negatively curved sheets |
 | Degree 6 | 6 | 10 | 14 | 1 | flat 3D space |
 
 "Your own setting" on the Run page adds any other law of this family. The page tells how many squares a link likes best under it.
 
+Until build 9 there was a fifth: degree 4 at β 4 for every size, GSD's `a283415b`. At that β a sheet of 1,024 nodes melts, so it has gone from the page. Runs of it that had ended stay in your data and in the CSV; those that still waited are let go of. The Custom Hamiltonian tab can still write it.
+
 ## What a run is
 
-1. GSD's `one_shot.run_one_shot`, under study 204's policy for that size (`lab/policies.json`, written by GSD's own `one_shot_policy`), but for one thing: the engines. The lab uses GSD's newest setting for them, `gsd-quiet-phase-5`. Under a law and a temperature its fastest engines cover (squares 6 to overlap 1, β 3.75 or more: degree 3, 4 and 5), a run is made without its refused moves from the first move on: by the Sampler, and by Sheet or Tally where the Sampler would try too often in vain. Other laws (degree 6, and "colder with size" at N = 64) begin with a plain engine for 1,000 sweeps and go on with Sheet or Quiet. The Engines page says what each engine is made of, what it is good and bad at, and lets you race them on your machine. A run that a build before 7 left half done goes on from its move with these engines too. The same seed gives another run than under those builds, at the same chances.
+1. GSD's `one_shot.run_one_shot`, under study 204's policy for that size (`lab/policies.json`, written by GSD's own `one_shot_policy`), but for one thing: the engines. The lab uses GSD's newest setting for them, `gsd-quiet-phase-5`. Under a law and a temperature its fastest engines cover (squares 6 to overlap 1, β 3.75 or more: degree 3, 4 and 5), a run is made without its refused moves from the first move on: by the Sampler, and by Sheet or Tally where the Sampler would try too often in vain. Other laws (degree 6, and degree 4 at N = 64, whose β is 3.19) begin with a plain engine for 1,000 sweeps and go on with Sheet or Quiet. The Engines page says what each engine is made of, what it is good and bad at, and races them on your machine: every engine from the same empty or random graph, one core each, and the first at the lowest energy wins. A run that a build before 7 left half done goes on from its move with these engines too. The same seed gives another run than under those builds, at the same chances.
 2. There is no sweep limit. **A run ends on the very move that reaches the lowest energy any graph can have under its law**, and that graph is the one that is read and named. The lab sees every accepted move, between GSD and its engines (`Floor` in `lab/film.py`), without changing GSD's code. What the shape would do if the run went on is not computed. "By GSD's own rule" on the Run page brings back GSD's way, which rests there a while, and "Set limits" adds a limit in sweeps or seconds. The one ceiling left is the engines' own move counter, 2^52 moves (7e13 sweeps at N=64).
 3. GSD's four dimension probes, its sheet reader and its curvature probe read the last graph.
 
@@ -147,5 +148,5 @@ uv run python tools/check_runs.py                  # does a run on the Compare p
 - `lab/study.py` plans the study and reckons its answers, `lab/trial.py` makes one trial of it, `lab/melting.py` measures where a sheet melts.
 - `run.py` starts the server (standard library only), `web/` is the page.
 - `lab/film.py` is the camera, `lab/leaning.py` reads unfinished graphs, `lab/watching.py` serves films, live view and the seed that goes first.
-- `lab/runner.py` makes one run through GSD, `lab/worker.py` is a process that makes them, `lab/bench.py` races the engines, `lab/store.py` keeps the results.
+- `lab/runner.py` makes one run through GSD, `lab/worker.py` is a process that makes them, `lab/bench.py` races the engines to the lowest energy, `lab/store.py` keeps the results.
 - `gsd/` is GSD's own code, under GSD's licence (`gsd/LICENSE`), as is `web/card/`. The page's font, Barlow Semi Condensed, is under the Open Font License (`web/fonts/OFL.txt`).

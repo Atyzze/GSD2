@@ -49,7 +49,7 @@ function drawLook() {
 /* where it comes from */
 function fillFrom() {
   const st = S.state; if (!st) return; const ids = st.laws.map((l) => l.id + l.name).join() + C.from; if (C.kept === ids) return; C.kept = ids;
-  $("c-from").innerHTML = st.laws.map((l) => `<option value="${esc(l.card.law)}" ${l.card.law === C.from ? "selected" : ""}>${esc(l.name)}${l.control ? ", the control" : ""}</option>`).join("") + (byHash(C.from) ? "" : `<option value="" selected>${esc(C.from)}</option>`);
+  $("c-from").innerHTML = st.laws.map((l) => `<option value="${esc(l.card.law)}" ${l.card.law === C.from ? "selected" : ""}>${esc(l.name)}</option>`).join("") + (byHash(C.from) ? "" : `<option value="" selected>${esc(C.from)}</option>`);
 }
 function lawsIn(found) {
   const one = (x) => [x, x?.spec, x?.candidate, x?.candidate?.spec].find((y) => y && Array.isArray(y.terms) && y.dynamics && typeof y.dynamics === "object"), whole = one(found);
@@ -92,7 +92,7 @@ $("c-own").addEventListener("click", async (e) => {
   const { go, card, gone, n, sure } = e.target.dataset;
   if (go) { const law = byHash(go); if (law) { choose(law.id, +n); location.hash = "compare"; } }
   else if (card) { const law = byHash(card); if (law) { putOnCard(law.card.spec, law.card.law, law.name.includes("~") ? "" : law.name); $("view-custom").scrollIntoView(); } }
-  else if (gone) { if (!sure) { e.target.dataset.sure = 1; e.target.textContent = "Remove it and its runs?"; return; } try { await ask("/api/law/drop", { id: gone }); if (S.law === gone) S.law = "d4"; S.seen = ""; await look(); lookAtCard(); } catch (w) { $("c-said").className = "said wrong"; $("c-said").textContent = w.message; } }
+  else if (gone) { if (!sure) { e.target.dataset.sure = 1; e.target.textContent = "Remove it and its runs?"; return; } try { await ask("/api/law/drop", { id: gone }); if (S.law === gone) S.law = "d4n"; S.seen = ""; await look(); lookAtCard(); } catch (w) { $("c-said").className = "said wrong"; $("c-said").textContent = w.message; } }
 });
 
 /* a line of betas found on the Optimizations tab, put on the control's card */

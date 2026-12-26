@@ -21,6 +21,7 @@ import numpy as np
 from . import laws  # noqa: F401  (puts gsd/ on the path)
 from . import leaning
 from graph_scale_dynamics.engine import engine as E
+from graph_scale_dynamics.research import babe_course as COUNTED
 from graph_scale_dynamics.research import babe_draws
 from graph_scale_dynamics.services.worker import drawn_at_every_size, drawn_stretches, quiet_engines, quiet_phase as P
 
@@ -126,6 +127,14 @@ class AtTheFloor(Exception):
         self.moves, self.edges, self.energy = moves, edges, energy
 
 
+def energy_of(spec: dict, n: int, edges) -> float:
+    """The energy of a graph, counted anew. GSD's own count goes link by link and takes longer than a whole call of an engine where the graph is large; for laws of links, squares and their overlaps its counter in C does it."""
+    if COUNTED.covers(spec):
+        [row], [degrees] = COUNTED.told(n, np.asarray(edges, dtype=np.int32).reshape(-1, 2), asked=(COUNTED.SHAPES,))
+        return float(sum(term["energy_component"] for term in COUNTED.terms_of(spec, n, dict(zip(COUNTED.TOLD, row.tolist(), strict=True)), degrees)))
+    return float(E.configuration_energy(spec, n, [(int(a), int(b)) if a < b else (int(b), int(a)) for a, b in edges]))
+
+
 class Floor:
     """Looks at every accepted move of the engines that make no refused one, and at each cut of the plain ones."""
 
@@ -133,6 +142,7 @@ class Floor:
 
     def __init__(self):
         self.level = None
+        self.heard = None  # told of every point GSD records, where the race asks for it
 
     def set(self, level: float | None, spec: dict | None = None) -> None:
         self.level, self.spec = level, spec
@@ -168,7 +178,7 @@ class Floor:
         """Before a call of an engine: the energy of the graph it begins with. Where that is the lowest, the run ends here, at the move `last`."""
         if self.level is None:
             return None
-        energy = float(E.configuration_energy(self.spec, n, [(int(a), int(b)) if a < b else (int(b), int(a)) for a, b in edges]))
+        energy = energy_of(self.spec, n, edges)
         if self.met(energy):
             raise AtTheFloor(int(last or 0), [(int(a), int(b)) for a, b in edges], energy)
         return energy
@@ -249,7 +259,7 @@ class Camera:
         if not self.on or not self.each_call or self.next > reach and (self.teller is None or time.monotonic() - self.told < LOOK_EVERY):
             return
         held, done = P.Edges(self.n, drawn_stretches.pairs(edges)), 0
-        energy = float(E.configuration_energy(spec, self.n, held.listed)) if energy is None else energy
+        energy = energy_of(spec, self.n, held.listed) if energy is None else energy
 
         def on_to(to: int) -> None:
             nonlocal done, energy
@@ -347,6 +357,10 @@ class Filmed:
 class FromTheFirstMove(drawn_at_every_size.AtEverySize):
     """GSD's newest setting: where the fastest engines cover the law, a run is made without its refused moves from the first move on, and only else by a plain engine first."""
 
+    def _weighed(self, ctx, held, at, stands):
+        """Which engine goes on. A run that was saved right after this was settled goes on by what was settled: asked again it would know nothing of the changes before, and could choose otherwise."""
+        return stands if stands is not None and int(stands["look"]) == int(at) else super()._weighed(ctx, held, at, stands)
+
     def _stretch(self, *given, **more):
         CAMERA.each_call = True
         try:
@@ -359,6 +373,8 @@ def _kept_point(own):
     def point(spec, n, move, row, degrees, energy, *more):
         if FLOOR.level is not None:
             FLOOR.rows.append({"move": int(move), "energy": float(energy), "mean_degree": 2.0 * int(row["edges"]) / int(n)})
+            if FLOOR.heard is not None:
+                FLOOR.heard(int(move), float(energy))
         return own(spec, n, move, row, degrees, energy, *more)
     return point
 
@@ -374,6 +390,8 @@ def _point(own):
             CAMERA.tell(int(move) + 1, edges, float(energy))
         if FLOOR.level is not None:
             FLOOR.rows.append({"move": int(move), "energy": float(energy), "mean_degree": 2.0 * len(edges) / int(self.ctx.n if hasattr(self, "ctx") else CAMERA.n)})
+            if FLOOR.heard is not None:
+                FLOOR.heard(int(move), float(energy))
         return own(self, move, edges, energy, counts, before)
     return point
 
@@ -421,7 +439,7 @@ def _seen_draws(make):
         eyes, given = seconds is not None and CAMERA.on and CAMERA.watching(), {} if seconds is None else {"seconds": seconds}
         if more.get("log") != "arrays":  # a question about its chances, not a stretch of a run
             return make(spec, n, edges, key, **given, **more)
-        energy = FLOOR.stands(n, np.asarray(edges).reshape(-1, 2).tolist(), more.get("last"))
+        energy = FLOOR.stands(n, edges, more.get("last"))
         made = make(spec, n, edges, key, **(dict(given, seconds=min(seconds, LIVE_CALL)) if eyes else given), **more)
         there = FLOOR.first(energy, made["arrays"][1])
         if there is not None:  # the same call once more, to that move

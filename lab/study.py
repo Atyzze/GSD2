@@ -25,7 +25,7 @@ import traceback
 
 from . import laws, melting, trial
 
-LAW = next(law for law in laws.BUILT_IN if law.get("control"))
+LAW = laws.CONTROL
 TERMS = ("beta", "square", "overlap", "anchor", "swap")
 SIZES, STARTS = (64, 256), trial.STARTS
 SHEET, SHEETS = "sheet", 3  # a finished torus as the start, and how many of them say whether one lasts

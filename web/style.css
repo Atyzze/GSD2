@@ -146,17 +146,25 @@ summary{cursor:pointer;color:var(--soft)}
 .empty{color:var(--soft);background:var(--panel);padding:.9rem 1rem}
 
 .racehead p{color:var(--soft);max-width:78ch;margin-top:.3rem}
-.raceask{display:flex;flex-wrap:wrap;gap:.5rem 1.1rem;align-items:center;margin-top:.8rem}
+.raceask>div{display:flex;flex-wrap:wrap;gap:.4rem 1.1rem;align-items:center;margin-top:.55rem}
 .raceask label{display:flex;gap:.35rem;align-items:center}
 .racepick{margin:1.2rem 0 .6rem}
 .panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:1px;background:var(--line);border:1px solid var(--line)}
 .panels figure{background:var(--panel);margin:0;padding:.7rem .9rem}
-.panels svg{display:block;max-width:34rem}
-.panels .fast{color:var(--soft);font-size:.92rem;line-height:1.3;min-height:2.6em;margin:.1rem 0 .3rem}
+.panels svg{display:block;max-width:52rem}
 .legend{display:flex;gap:1.3rem;color:var(--soft);margin:.5rem 0;flex-wrap:wrap}
 .legend svg{width:14px;height:14px;vertical-align:-2px}
-#racelaws:empty,#racechart:empty,#racetable:empty{display:none}
-#racetable,#enginelist{margin:1rem 0 2rem;background:var(--panel);padding:.6rem 1rem}
+#racelaws:empty,#racechart:empty{display:none}
+.racers svg{width:22px;height:8px;vertical-align:2px}
+.racesize{margin:1.1rem 0 1.8rem}
+.racesize .fast{color:var(--soft);margin:.1rem 0 .5rem;max-width:90ch}
+.racesize .fast b{color:var(--ink)}
+.racesize .panels{grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr))}
+.racesize h4{font-weight:500;color:var(--soft);margin:0 0 .2rem}
+.racesize .scroll{background:var(--panel);padding:.5rem .9rem}
+.racesize td.far{color:var(--soft)}
+.racesize td small{color:var(--soft)}
+#enginelist{margin:1rem 0 2rem;background:var(--panel);padding:.6rem 1rem}
 .enginetable td{vertical-align:top}
 .enginetable small{display:block;color:var(--soft)}
 .enginetable .kind th{padding-top:1rem;color:var(--soft);text-align:left;font-weight:600}
