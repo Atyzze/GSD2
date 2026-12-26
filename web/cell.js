@@ -169,7 +169,7 @@ function placeOf(l) {
   if (l.first) return "Making room for it: another run is being saved";
   const line = l.ahead ? `Waiting behind ${big(l.ahead)} other run${l.ahead === 1 ? "" : "s"}` : "Waiting, next in line", why = l.paused ? "the queue is paused" : HELD[l.held], which = l.turns ? "next" : "first";
   if (why) return `${line}; ${why}`;
-  return !l.slot ? line : l.slot.left < 5 ? `${line}. Its ${which} slot comes any moment` : `${line}. Its ${which} slot comes in about ${span(l.slot.left)}, at ${clockAt(l.slot.left)}`;
+  return !l.slot ? line : l.slot.left < 5 ? `${line}. Its ${which} slot comes any moment` : `${line}. Its ${which} slot comes in about ${l.slot.left < 60 ? `${Math.round(l.slot.left)} s` : span(l.slot.left)}, at ${clockAt(l.slot.left)}`;
 }
 function drawWait(l) {
   const box = $("g-wait"), slot = l.status === "queued" && !l.first ? l.slot : null; box.hidden = !slot; if (!slot) return;

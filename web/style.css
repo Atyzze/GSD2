@@ -223,6 +223,7 @@ dialog::backdrop{background:rgb(8 18 24/.72)}
 #g-wait{height:6px;max-width:34rem;margin-top:.45rem;background:var(--sunk);overflow:hidden}
 #g-wait[hidden]{display:none}
 #g-wait i{display:block;height:100%;width:0;background:var(--ink);transition:width .6s linear}
+@media (max-width:700px){.graphbar>div:first-child{flex-basis:100%}}
 .graphbar .acts{display:flex;gap:.5rem;flex:none}
 .stage{position:relative;background:var(--sunk)}
 #graphcanvas{width:100%;height:min(60vh,680px);display:block;cursor:grab;touch-action:none}
