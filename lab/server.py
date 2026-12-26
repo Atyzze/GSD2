@@ -21,11 +21,12 @@ from pathlib import Path
 from time import perf_counter
 from urllib.parse import parse_qs, urlsplit
 
-from . import BUILD, DATA, GSD, NAME, ROOT, bench, laws, leaning, worker
+from . import BUILD, DATA, GSD, NAME, ROOT, bench, laws, leaning, pieces, worker
 from . import runner as run_path
 from .door import HEADER as DOOR_HEADER, Door, Shut
 from .shared import Answer, Shared
 from .study import Study
+from .pieces import is_thin
 from .store import OPEN, Store, unpacked
 from .watching import Watching
 
@@ -83,30 +84,45 @@ class Lab(Watching):
         self.others: tuple = (None, 0.0, [])
         self.kept: tuple[float, dict] = (0.0, {})
         self.moving = time.time()
-        for at, law in enumerate(laws.BUILT_IN):
-            self.store.do("INSERT INTO laws (id, at, law) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET at=excluded.at, law=excluded.law", law["id"], at, json.dumps(law))
+        self.gone: dict[str, int] = self.store.get("gone") or {}  # laws that were deleted while they still ran, each with the last run that goes with it
+        self._settle_the_laws()
+        self._clear_away()
+        self._clear_what_was_left()
+        self._measure_what_ended()
         marks = ", ".join("?" for _law in laws.RETIRED)
         self.store.do(f"UPDATE runs SET status='cancelled' WHERE status='queued' AND law IN ({marks})", *laws.RETIRED)  # what still waits of a law that has gone waits no longer; what has ended stays, and is in the CSV
         self.engines = run_path.engines_here()
         self.identity = {"build": int((GSD / "BUILD_NUMBER").read_text().strip()), "lab": BUILD, "began": round(time.time(), 3)}
         if self.store.get("begun") is None and not self.store.ask("SELECT id FROM batches LIMIT 1"):  # a new folder: nothing in it, and degree 4 to compute
-            self.ask_for({"laws": [law["id"] for law in laws.BUILT_IN if law.get("at_first")], "sizes": laws.RUNGS, "first_seed": 0, "seeds": SEEDS_AT_FIRST, "start": TOGETHER})
+            self.ask_for({"laws": [law["id"] for law in (laws.FIRST,)], "sizes": laws.RUNGS, "first_seed": 0, "seeds": SEEDS_AT_FIRST, "start": TOGETHER})
             self.store.put("begun", time.time())
             self.store.put("by_size", time.time())
         elif self.store.get("by_size") is None:  # a folder from before build 5: the new law joins the queue, which waits for a press as always
             waits = self.paused
-            self.ask_for({"laws": [law["id"] for law in laws.BUILT_IN if law.get("by_size")], "sizes": laws.RUNGS, "first_seed": 0, "seeds": SEEDS_AT_FIRST, "start": TOGETHER})
+            self.ask_for({"laws": [law["id"] for law in (laws.FIRST,)], "sizes": laws.RUNGS, "first_seed": 0, "seeds": SEEDS_AT_FIRST, "start": TOGETHER})
             self.paused = waits or not go
             self.store.put("by_size", time.time())
+        if self.store.get("begun") is None:
+            self.store.put("begun", time.time())
         self.study = Study(self.store, self.context, data, self.cores)
         self.thread = threading.Thread(target=self.look_after, daemon=True)
         self.thread.start()
 
     # ---- the laws
 
+    def _settle_the_laws(self) -> None:
+        """Degree 4 is the first, always. Until build 17 the examples stood on the page by themselves: one that was run stays, as a law that was added, and one that was not goes."""
+        self.store.do("INSERT INTO laws (id, at, law) VALUES (?, 0, ?) ON CONFLICT(id) DO UPDATE SET at=0, law=excluded.law", laws.FIRST["id"], json.dumps(laws.FIRST))
+        for place, law in enumerate(laws.EXAMPLES, 1):
+            if self.store.ask("SELECT id FROM runs WHERE law=? AND status<>'cancelled' LIMIT 1", law["id"]):
+                self.store.do("UPDATE laws SET at=?, law=? WHERE id=?", place, json.dumps({**law, "own": True}), law["id"])
+            else:
+                self.store.do("DELETE FROM laws WHERE id=?", law["id"])
+
     def laws(self, every: bool = False) -> list[dict]:
         """Those of the page; every: also those that have gone, but were run."""
-        return [json.loads(row["law"]) for row in self.store.ask("SELECT id, law FROM laws ORDER BY at, id") if every or row["id"] not in laws.RETIRED]
+        hidden = {*laws.RETIRED, *self.gone} - {laws.FIRST["id"]}
+        return [json.loads(row["law"]) for row in self.store.ask("SELECT id, law FROM laws ORDER BY at, id") if every or row["id"] not in hidden]
 
     @staticmethod
     @functools.lru_cache(maxsize=512)
@@ -146,8 +162,10 @@ class Lab(Watching):
         found = next((one for one in self.laws() if laws.fingerprint(one) == mark), None)
         if found is not None:
             return {"id": found["id"], "name": found["name"], "new": False}
-        law.update(id="x" + mark[:8], name=str(given.get("name") or "").strip()[:40] or f"{mark[:4]}~{mark[28:36]}~{mark[-4:]}", aims="your own law", about="Written on the Custom Hamiltonian tab.", own=True, made=time.time())
-        self.store.do("INSERT INTO laws (id, at, law) VALUES (?, ?, ?)", law["id"], 100 + len(self.laws()), json.dumps(law))
+        if "x" + mark[:8] in self.gone:
+            raise ValueError("that law is still being deleted: try again in a moment")
+        law.update(id="x" + mark[:8], name=str(given.get("name") or "").strip()[:40] or laws.in_four(mark), aims="your own law", about="Written on the Custom Hamiltonian tab.", own=True, made=time.time())
+        self.store.do("INSERT INTO laws (id, at, law) SELECT ?, MAX(99, MAX(at)) + 1, ? FROM laws", law["id"], json.dumps(law))
         return {"id": law["id"], "name": law["name"], "new": True}
 
     def add_law(self, given: dict) -> dict:
@@ -157,16 +175,65 @@ class Lab(Watching):
             if laws.fingerprint(other) == mark:
                 raise ValueError(f"that is {other['name']} already")
         law.update(id="x" + mark[:8], name=str(given.get("name") or f"d{law['k']} \u25a1{law['square']:g} \u03b2{law['beta']:g}")[:40], aims="your own setting", about="A setting of your own.", own=True)
-        self.store.do("INSERT INTO laws (id, at, law) VALUES (?, ?, ?)", law["id"], 100 + len(self.laws()), json.dumps(law))
+        self.store.do("INSERT INTO laws (id, at, law) SELECT ?, MAX(99, MAX(at)) + 1, ? FROM laws", law["id"], json.dumps(law))
         return law
 
-    def drop_law(self, name: str) -> None:
-        if any(law["id"] == name for law in laws.BUILT_IN):
-            raise ValueError("the laws of the dial stay")
-        if self.store.ask("SELECT id FROM runs WHERE law=? AND status='running' LIMIT 1", name):
-            raise ValueError("that law still runs: stop it first")
-        self.store.do("DELETE FROM runs WHERE law=?", name)
-        self.store.do("DELETE FROM laws WHERE id=?", name)
+    def drop_law(self, given: dict) -> dict:
+        """A law goes with all its runs, their films and what was saved of them. Degree 4 stays the first of the grid, and only its runs go. Without `sure` the answer says what would go, and nothing is done."""
+        name = str(given["id"])
+        if name not in {law["id"] for law in self.laws()}:
+            raise ValueError("no such law here")
+        with self.lock:
+            [found] = self.store.ask("SELECT COUNT(*) AS runs, COALESCE(SUM(status='done'), 0) AS ended, COALESCE(SUM(CASE WHEN status='done' THEN json_extract(result, '$.cpu_run') + COALESCE(json_extract(result, '$.cpu_probes'), 0) ELSE had END), 0) AS seconds, "
+                                     "COALESCE(MAX(id), 0) AS last FROM runs WHERE law=? AND status<>'cancelled'", name)
+            last = found.pop("last")
+            found.update(id=name, stays=name == laws.FIRST["id"], seconds=round(found["seconds"] + sum(self._time_of(one) - one["had"] for one in self.workers.values() if one["run"] is not None and one["job"]["law"] == name), 1))
+            if given.get("sure") is not True:
+                return {**found, "deleted": False}
+            self.line({"do": "stop", "law": name})
+            self.gone[name] = last
+            self.store.put("gone", self.gone)
+            self._clear_away()
+        return {**found, "deleted": True}
+
+    def _clear_away(self) -> None:
+        """What was deleted goes once none of it runs any more: a run under way is saved first, which takes a moment."""
+        for name, last in list(self.gone.items()):
+            if any(one["run"] is not None and one["run"] <= last and one["job"]["law"] == name for one in self.workers.values()):
+                continue
+            self._drop_files(self.store.drop_runs("law=? AND id<=?", name, last))
+            if name != laws.FIRST["id"]:
+                self.store.do("DELETE FROM laws WHERE id=?", name)
+            del self.gone[name]
+            self.store.put("gone", self.gone)
+            self.others, self.kept = (None, 0.0, []), (0.0, {})
+
+    def _drop_files(self, runs: list[int]) -> None:
+        for run in runs:
+            worker.state_file(self.data, run).unlink(missing_ok=True)
+            worker.film_file(self.data, run).unlink(missing_ok=True)
+
+    def _clear_what_was_left(self) -> None:
+        """Until build 17 a deleted run left its saved state behind, and its number was given to a new run, which would have gone on from there."""
+        held = {row["id"] for row in self.store.ask("SELECT id FROM runs WHERE status IN ('queued', 'running', 'paused')")}
+        for file in (self.data / worker.STATES).glob("*") if (self.data / worker.STATES).is_dir() else ():
+            if file.name.split(".")[0].isdigit() and int(file.name.split(".")[0]) not in held:
+                file.unlink(missing_ok=True)
+        for row in self.store.ask("SELECT id FROM runs WHERE status='queued' AND goes IS NULL"):
+            worker.state_file(self.data, row["id"]).unlink(missing_ok=True)
+
+    def _measure_what_ended(self) -> None:
+        """Runs that ended before build 17 were not measured piece by piece. Their last graphs are kept, so it is done here, once."""
+        rows = self.store.ask("SELECT id, n, result, edges FROM runs WHERE status='done' AND edges IS NOT NULL AND json_type(result, '$.made_of') IS NULL")
+        if len(rows) > 500:
+            print(f"  Measuring the pieces of {len(rows):,} runs that have ended, once: a moment ...", flush=True)
+        for row in rows:
+            result = json.loads(row["result"])
+            result["made_of"] = pieces.of(row["n"], unpacked(row["edges"])) if (result.get("sheet") or {}).get("closed") else None
+            row["result"] = json.dumps(result)
+        with self.store.lock:
+            self.store.db.executemany("UPDATE runs SET result=? WHERE id=?", [(row["result"], row["id"]) for row in rows])
+            self.store.db.commit()
 
     # ---- asking for runs
 
@@ -267,7 +334,7 @@ class Lab(Watching):
 
     @staticmethod
     def _chosen(given: dict) -> tuple[str, tuple]:
-        """Which runs are meant: `cells`, every run of a law at a size, whatever its start and engine; those of a `batch`; one `run`; or `all`."""
+        """Which runs are meant: `cells`, every run of a law at a size, whatever its start and engine; those of a `law`; those of a `batch`; one `run`; or `all`."""
         if "cells" in given:
             cells = [(str(law), int(n)) for law, n in given["cells"]]
             if not cells:
@@ -275,6 +342,8 @@ class Lab(Watching):
             return f"(law, n) IN (VALUES {', '.join('(?, ?)' for _cell in cells)})", tuple(value for cell in cells for value in cell)
         if "runs" in given:
             return f"id IN ({', '.join(str(int(run)) for run in given['runs'])})", ()
+        if "law" in given:
+            return "law=?", (str(given["law"]),)
         for key, column in (("batch", "batch"), ("run", "id")):
             if key in given:
                 return f"{column}=?", (int(given[key] or 0),)
@@ -297,6 +366,9 @@ class Lab(Watching):
                         moved += 1
             else:
                 then = "paused" if do == "pause" else "cancelled"
+                if do == "stop":
+                    for row in self.store.ask(f"SELECT id FROM runs WHERE status IN ('queued', 'paused') AND goes IS NOT NULL AND {where}", *values):
+                        worker.state_file(self.data, row["id"]).unlink(missing_ok=True)
                 moved = self.store.do(f"UPDATE runs SET status='{then}', first=0 WHERE status IN {"('queued')" if do == "pause" else "('queued', 'paused')"} AND {where}", *values)
                 for run in under_way:
                     if self.stopping.get(run) not in ("cancelled", then):
@@ -333,9 +405,9 @@ class Lab(Watching):
         batch = int(given["batch"])
         if self.store.ask("SELECT id FROM runs WHERE batch=? AND status='running' LIMIT 1", batch):
             raise ValueError("that batch still runs: stop it first")
-        gone = self.store.do("DELETE FROM runs WHERE batch=?", batch)
-        self.store.do("DELETE FROM batches WHERE id=?", batch)
-        return {"deleted": gone}
+        gone = self.store.drop_runs("batch=?", batch)
+        self._drop_files(gone)
+        return {"deleted": len(gone)}
 
     def set_workers(self, count: int) -> dict:
         self.wanted = max(1, min(256, int(count)))
@@ -366,6 +438,7 @@ class Lab(Watching):
                 self._keep_the_workers()
                 self._hand_out()
                 self._forget_the_watched()
+                self._clear_away()
                 self._race()
 
     def _heard(self, kind: str, number: int, found) -> None:
@@ -546,7 +619,7 @@ class Lab(Watching):
         with self.lock:
             counts, cells = self._by_cell()
             running = []
-            for number, one in sorted(((number, one) for number, one in self.workers.items() if one["run"] is not None), key=lambda each: (-each[1]["job"]["first"], each[0])):  # those put first on top, the last of them before the others, as in the line
+            for number, one in sorted(((number, one) for number, one in self.workers.items() if one["run"] is not None and one["job"]["law"] not in self.gone), key=lambda each: (-each[1]["job"]["first"], each[0])):  # those put first on top, the last of them before the others, as in the line
                 running.append({"worker": number, **{key: one["job"][key] for key in ("id", "law", "n", "seed", "start", "engine", "sweeps", "seconds", "until", "turns", "first", "degree")}, "elapsed": round(time.time() - one["began"], 1), "total": round(self._time_of(one), 1),
                                 "slot": self._slot(one), "stopping": one["run"] in self.stopping, "goes": one["goes"]})
             live, race = sum(one["ready"] for one in self.workers.values()), None
@@ -557,7 +630,7 @@ class Lab(Watching):
                                   "SUM(r.status='cancelled') AS cancelled FROM batches b JOIN runs r ON r.batch=b.id GROUP BY b.id ORDER BY b.id DESC LIMIT 40"):
             batches.append(dict(row, asked=json.loads(row["asked"])))
         return {"identity": self.identity, "processor": self.processor, "cores": self.cores, "threads": self.threads, "workers": {"wanted": self.wanted, "live": live}, "paused": self.paused, "counts": counts, "line": cells, "kept": self._kept(), "running": running,
-                "batches": batches, "race": race, "study": {"on": self.study.asked["on"], "takes": self.study.takes(), "stage": self.study.note.get("stage")}, "left_seconds": self._left(), "laws": [self.told_of(law) for law in self.laws()],
+                "batches": batches, "race": race, "study": {"on": self.study.asked["on"], "takes": self.study.takes(), "stage": self.study.note.get("stage")}, "left_seconds": self._left(), "laws": [self.told_of(law) for law in self.laws()], "examples": [{key: value for key, value in self.told_of(law).items() if key in ("name", "aims", "formula", "card")} for law in laws.EXAMPLES],
                 "engines": self.engines, "rungs": list(laws.RUNGS), "starts": list(run_path.STARTS), "at": time.time()}
 
     def _by_cell(self) -> tuple[dict, list[dict]]:
@@ -645,11 +718,13 @@ class Lab(Watching):
         n, results, going = cell["n"], [result for _row, result in cell["runs"]], [goes for _row, goes in cell["going"]]
         def ends_of(start: str | None = None) -> list:
             ends: dict[str, int] = {}
+            thin: dict[str, int] = {}
             for row, result in cell["runs"]:
                 if start in (None, row["start"]):
                     ends[result["end"]] = ends.get(result["end"], 0) + 1
+                    thin[result["end"]] = thin.get(result["end"], 0) + is_thin(result)
             on_their_way = sum(start in (None, row["start"]) for row, _goes in cell["going"])
-            return sorted(ends.items(), key=lambda one: (one[0] in NOT_THERE, -one[1])) + ([("still going", on_their_way)] if on_their_way else [])
+            return [(end, count, thin[end]) for end, count in sorted(ends.items(), key=lambda one: (one[0] in NOT_THERE, -one[1]))] + ([("still going", on_their_way, 0)] if on_their_way else [])
         order = ends_of()
         by_start = [{"start": start, "asked": asked, "reached": sum(result["reached"] for row, result in cell["runs"] if row["start"] == start), "ends": ends_of(start)} for start, asked in sorted(cell["by_start"].items())]
         probes = {}
@@ -660,12 +735,13 @@ class Lab(Watching):
                 if not result["probes"][probe]["valid"]:
                     name = result["probes"][probe]["refusal"] or "refused"
                     refused[name] = refused.get(name, 0) + 1
-            probes[probe] = {"read": len(good), "of": len(results), "middle": middle(good, 3), "low": round(min(good), 3) if good else None, "high": round(max(good), 3) if good else None, "refused": sorted(refused.items(), key=lambda one: -one[1])[:3]}
+            probes[probe] = {"read": len(good), "of": len(results), "middle": middle(good, 3), "low": round(min(good), 3) if good else None, "high": round(max(good), 3) if good else None, "refused": sorted(refused.items(), key=lambda one: -one[1])[:3],
+                             **({said: middle([result["probes"][probe]["value"] for result in results if result["probes"][probe]["valid"] and is_thin(result) is wanted], 3) for said, wanted in (("thick", False), ("thin", True))} if any(map(is_thin, results)) else {})}
         bent = [result["curvature"] for result in results if result.get("curvature") is not None]
         cubes = [result["cubes"]["cubes_a_node"] for result in results if result.get("cubes")]
         there = [result for result in results if result["reached"]]
         return {"law": cell["law"], "n": n, "asked": cell["asked"], "paused": cell["paused"], "going_paused": sum(row["status"] == "paused" for row, _goes in cell["going"]), "runs": len(results), "going": len(going), "reached": len(there), "ends": order, "by_start": by_start,
-                "points": [{"id": row["id"], "seed": row["seed"], "start": row["start"], "degree": row["degree"], "above": None if result["above"] is None else round(result["above"] / n, 5), "end": result["end"], "cpu": result["cpu_run"], "sweeps": result["sweeps"]} for row, result in cell["runs"]]
+                "points": [{"id": row["id"], "seed": row["seed"], "start": row["start"], "degree": row["degree"], "above": None if result["above"] is None else round(result["above"] / n, 5), "end": result["end"], **({"made_of": [[one["is"], one["nodes"], one.get("round"), one.get("long")] for one in result["made_of"]], "thin": is_thin(result)} if result.get("made_of") else {}), "cpu": result["cpu_run"], "sweeps": result["sweeps"]} for row, result in cell["runs"]]
                 + [{"id": row["id"], "seed": row["seed"], "start": row["start"], "degree": row["degree"], "above": None if goes["above"] is None else round(goes["above"], 5), "end": "still going", "cpu": goes["cpu"], "sweeps": goes["sweeps"], "going": True, "looks": goes.get("looks", leaning.OPEN), "share": goes.get("share", 0), "running": row["status"] == "running", "paused": row["status"] == "paused", "first": row["first"] > 0} for row, goes in cell["going"]],
                 "above_middle": middle([*(result["above"] / n for result in results if result["above"] is not None), *(goes["above"] for goes in going)], 5),
                 "cpu_middle": middle([*(result["cpu_run"] for result in results), *(goes["cpu"] for goes in going)], 2), "cpu_floor_middle": middle([result["cpu_run"] for result in there], 2),
@@ -700,19 +776,20 @@ class Lab(Watching):
     def table(self) -> str:
         out = io.StringIO()
         sheet = csv.writer(out)
-        sheet.writerow(["run", "law", "formula", "beta", "n", "seed", "start", "start_mean_degree", "engine", "sweep_limit", "sweeps", "stopped_because", "reached_floor", "end", "energy_a_node", "floor_a_node", "above_floor", "mean_degree", "share_at_target_degree", "pieces", "changes",
+        sheet.writerow(["run", "law", "law_hash", "formula", "beta", "n", "seed", "start", "start_mean_degree", "engine", "sweep_limit", "sweeps", "stopped_because", "reached_floor", "end", "energy_a_node", "floor_a_node", "above_floor", "mean_degree", "share_at_target_degree", "pieces", "made_of", "thin", "changes",
                         "cpu_seconds", "probe_seconds", *[f"{probe}{part}" for probe in run_path.PROBES for part in ("", "_refusal")], "curvature", "cubes_a_node", "lab_build"])
         held = {law["id"]: law for law in self.laws(every=True)}
+        marks = {name: laws.in_four(laws.whole_name(law)) for name, law in held.items()}
         for row in self.store.ask("SELECT id, law, n, seed, start, degree, engine, sweeps, result, goes FROM runs WHERE status='done' OR status IN ('queued', 'running', 'paused') AND goes IS NOT NULL ORDER BY law, n, seed, id"):
             law = held[row["law"]]
             if row["result"] is None:
                 goes = json.loads(row["goes"])
-                sheet.writerow([row["id"], row["law"], laws.formula(law), laws.at_size(law, row["n"])["beta"], row["n"], row["seed"], row["start"], 0 if row["start"] == "empty" else row["degree"] or "", row["engine"], row["sweeps"] or "", goes["sweeps"], "still going", 0, "still going", goes["energy_a_node"], goes["floor_a_node"],
-                                "" if goes["above"] is None else round(goes["above"] * row["n"], 6), goes["mean_degree"], "", "", goes["changes"], goes["cpu"]])
+                sheet.writerow([row["id"], row["law"], marks[row["law"]], laws.formula(law), laws.at_size(law, row["n"])["beta"], row["n"], row["seed"], row["start"], 0 if row["start"] == "empty" else row["degree"] or "", row["engine"], row["sweeps"] or "", goes["sweeps"], "still going", 0, "still going", goes["energy_a_node"], goes["floor_a_node"],
+                                "" if goes["above"] is None else round(goes["above"] * row["n"], 6), goes["mean_degree"], "", "", "", "", goes["changes"], goes["cpu"]])
                 continue
             result = json.loads(row["result"])
-            sheet.writerow([row["id"], row["law"], laws.formula(law), laws.at_size(law, row["n"])["beta"], row["n"], row["seed"], row["start"], 0 if row["start"] == "empty" else row["degree"] or "", row["engine"], row["sweeps"] or "", result["sweeps"], result["reason"], int(result["reached"]), result["end"], result["energy_a_node"],
-                            result["floor_a_node"], result["above"], result["mean_degree"], result["right_degree"], result["pieces"], result["changes"], result["cpu_run"], result["cpu_probes"],
+            sheet.writerow([row["id"], row["law"], marks[row["law"]], laws.formula(law), laws.at_size(law, row["n"])["beta"], row["n"], row["seed"], row["start"], 0 if row["start"] == "empty" else row["degree"] or "", row["engine"], row["sweeps"] or "", result["sweeps"], result["reason"], int(result["reached"]), result["end"], result["energy_a_node"],
+                            result["floor_a_node"], result["above"], result["mean_degree"], result["right_degree"], result["pieces"], pieces.words(result.get("made_of")), int(is_thin(result)) if result.get("made_of") else "", result["changes"], result["cpu_run"], result["cpu_probes"],
                             *[value for probe in run_path.PROBES for value in (result["probes"][probe]["value"], result["probes"][probe]["refusal"])], result.get("curvature"), (result.get("cubes") or {}).get("cubes_a_node"), result.get("lab_build")])
         return out.getvalue()
 
@@ -893,7 +970,7 @@ class Answers(BaseHTTPRequestHandler):
             if entering:
                 return self._json(self.door.enter(given))
             ways = {"/api/start": lab.ask_for, "/api/stop": lab.stop, "/api/line": lab.line, "/api/seeds": lab.seeds, "/api/delete": lab.delete, "/api/workers": lambda asked: lab.set_workers(asked["count"]), "/api/race": lab.ask_race, "/api/race/stop": lambda _asked: lab.stop_race(),
-                    "/api/law": lab.add_law, "/api/law/look": lab.look_at_law, "/api/law/keep": lab.keep_law, "/api/first": lab.first, "/api/grow": lab.grow, "/api/study": lab.study.set, "/api/study/forget": lambda _asked: lab.study.forget(), "/api/law/drop": lambda asked: lab.drop_law(str(asked["id"])) or {"dropped": True}}
+                    "/api/law": lab.add_law, "/api/law/look": lab.look_at_law, "/api/law/keep": lab.keep_law, "/api/first": lab.first, "/api/grow": lab.grow, "/api/study": lab.study.set, "/api/study/forget": lambda _asked: lab.study.forget(), "/api/law/drop": lab.drop_law}
             if path not in ways:
                 return self._json({"error": "not found"}, 404)
             found = ways[path](given)

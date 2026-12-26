@@ -7,12 +7,11 @@ const FROM_START = { empty: "from empty", random: "from random", both: "empty an
 const runsSaid = (k) => `${big(k)} run${k === 1 ? "" : "s"}`;
 const openOf = (c) => (c ? c.queued + c.running + c.paused : 0), allOf = (c) => (c ? c.done + openOf(c) : 0);
 const cellAt = (start, n) => Q.held.get(`${start}:${n}`);
-const hashOf = (l) => inFour(l.card.law);
 
 function drawGrid() {
   const st = S.state, law = st.laws.find((l) => l.id === S.law) || st.laws[0], mine = st.line.filter((c) => c.law === law.id), select = $("s-law");
   Q.held = new Map(mine.filter((c) => c.own).map((c) => [`${c.start}:${c.n}`, c]));
-  const options = st.laws.map((l) => `<option value="${esc(l.id)}">${esc(l.name.includes("~") ? hashOf(l) : `${l.name}, ${hashOf(l)}`)}</option>`).join("") + (D.admin ? `<option value="+">Write a law of your own \u2026</option>` : "");
+  const options = st.laws.map((l) => `<option value="${esc(l.id)}">${esc(lawSaid(l))}</option>`).join("") + (D.admin ? `<option value="+">Add a law \u2026</option>` : "");
   if (select.told !== options) { select.told = options; select.innerHTML = options; } if (document.activeElement !== select) select.value = law.id;
   $("s-said").textContent = `${law.formula}, ${heatOf(law)}`;
   const starts = ["empty", "random", ...st.starts.filter((s) => s !== "empty" && s !== "random" && mine.some((c) => c.own && c.start === s && allOf(c)))], sizes = [...new Set([...st.rungs, ...mine.filter((c) => c.own && allOf(c)).map((c) => c.n)])].sort((a, b) => a - b), laid = [law.id, starts, sizes, D.admin].join("/");
@@ -26,8 +25,7 @@ function drawGrid() {
     const parts = c ? [c.running ? `<em class="s-slot">${big(c.running)} running</em>` : "", c.queued ? `${big(c.queued)} waiting` : "", c.paused ? `<em class="s-paused">${big(c.paused)} paused</em>` : "", c.done ? `${big(c.done)} ended` : ""].filter(Boolean) : []; if (others) parts.push(`${big(others)} more with other engines`);
     const html = parts.join(", ") || "none"; if (td.said !== html) { td.said = html; td.querySelector(":scope > small").innerHTML = html; }
   }
-  const all = [...Q.held.values()], paused = all.reduce((k, c) => k + c.paused, 0), open = all.reduce((k, c) => k + c.queued + c.running, 0), hold = $("s-hold");
-  hold.hidden = !paused && !open; hold.textContent = paused ? "Resume this law" : "Pause this law"; hold.dataset.go = paused ? "go" : "pause";
+  const acts = D.admin ? `<a href="#custom=${esc(law.card.law)}" data-lawopen="${esc(law.card.law)}">Change it</a>${lawActs(law, false)}` : "", box = $("s-acts"); if (box.told !== acts) { box.told = acts; box.innerHTML = acts; }
   $("s-stop").disabled = st.paused && !st.running.length; $("s-resume").disabled = !st.paused && !st.counts.paused;
   $("s-fill").hidden = !D.admin || mine.some(allOf); $("s-fill").textContent = `Start ${FIRST_FILL} from each at every size`;
 }
@@ -66,7 +64,6 @@ $("s-grid").addEventListener("keydown", (e) => {
 $("s-grid").addEventListener("focusin", (e) => { if (e.target.tagName === "INPUT") e.target.select(); });
 $("s-grid").addEventListener("change", (e) => { const cell = e.target.closest("[data-cell]").dataset.cell, typed = whole(e.target.value); if (Number.isNaN(typed)) { e.target.value = big(numberIn(cell)); return; } edit(cell, typed, 0); });
 $("s-law").onchange = (e) => { if (e.target.value === "+") { e.target.value = S.law; location.hash = "custom"; return; } pickLaw(e.target.value); e.target.blur(); drawGrid(); };
-$("s-hold").onclick = async (e) => { const go = e.target.dataset.go, cells = [...new Set([...Q.held.values()].map((c) => c.n))].map((n) => [S.law, n]); try { const f = await ask("/api/line", { do: go, cells }); tellGrid(`${go === "go" ? "Resumed" : "Paused"} ${runsSaid(f.runs)} of this law.`); S.seen = ""; } catch (w) { tellGrid(w.message, true); } await look(); };
 $("s-fill").onclick = async (e) => { e.target.disabled = true; try { const f = await ask("/api/start", { laws: [S.law], sizes: S.state.rungs, seeds: FIRST_FILL, start: "both" }); tellGrid(`${runsSaid(f.asked)} asked for, the smallest graphs first.${S.state.paused ? " Everything is stopped, so they wait until you resume." : ""}`); S.seen = ""; } catch (w) { tellGrid(w.message, true); } finally { e.target.disabled = false; } await look(); };
 /* everything, whatever its law */
 async function stopAll() { await ask("/api/stop", { what: "pause" }); tellGrid("Everything is stopped, each run saved at its move. Resume all goes on from there."); await look(); }

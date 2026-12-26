@@ -21,6 +21,7 @@
     torus: ['#c98500', 'Torus', 'The skin of a donut: flat everywhere, two ways round, no edge.'], 'Klein bottle': ['#d55181', 'Klein bottle', 'Like a torus, but one way round brings you back mirrored, so it has no inside.'],
     sphere: ['#3987e5', 'Sphere', 'The skin of a ball.'], 'projective plane': ['#9085e9', 'Projective plane', 'The skin of a ball on which opposite points are one and the same.'],
     other: ['#d95926', 'Another closed sheet', 'A closed surface with more holes or twists than a torus or a Klein bottle.'],
+    space: ['#b8c53a', 'Flat 3D space', 'Room in three directions, flat everywhere, that closes on itself and has no edge.'],
     apart: ['#199e70', 'Several closed sheets', 'It fell into pieces that do not touch, each a closed sheet of its own.'], none: ['#8e9aa7', 'No closed sheet', 'It ended as something else than a smooth surface.']
   };
   const ENOUGH = 8, ALREADY = 'square', PARTS_SAID = 4, SHAPES_IN_ORDER = Object.keys(ENDS), NOTHING_MORE = 'no closed sheet';
@@ -159,6 +160,7 @@
     torus: () => donut(10), 'Klein bottle': () => '<path d="M-1.4 -3.2C-7.6 -0.6 -8.2 9 0 9C8.2 9 7.6 0.4 3.4 -3.4C1.2 -5.6 0.4 -9 -3.2 -9C-7.4 -9 -7.4 -3.8 -4 -1.4C-1.6 0.4 -0.6 3 -0.6 8.8" class="wash"/>',
     sphere: () => '<circle r="8.4" class="wash"/><path d="M-8.4 0Q0 5.4 8.4 0"/>', 'projective plane': () => '<circle r="8.4" class="wash"/><path d="M-5.9 -5.9L5.9 5.9M5.9 -5.9L-5.9 5.9"/>',
     other: () => '<path d="M-4.6 -5.6C-2.4 -5.6 -1.6 -4.4 0 -4.4S2.4 -5.6 4.6 -5.6C8.2 -5.6 10.4 -3 10.4 0S8.2 5.6 4.6 5.6C2.4 5.6 1.6 4.4 0 4.4S-2.4 5.6 -4.6 5.6C-8.2 5.6 -10.4 3 -10.4 0S-8.2 -5.6 -4.6 -5.6Z" class="wash"/><path d="M-7.4 -0.6Q-4.9 2 -2.4 -0.6M2.4 -0.6Q4.9 2 7.4 -0.6"/>',
+    space: () => '<path d="M-7.4 -3.4L2.2 -3.4L2.2 6.6L-7.4 6.6ZM-7.4 -3.4L-2.6 -7.6L7 -7.6L2.2 -3.4M7 -7.6L7 2.4L2.2 6.6" class="wash"/>',
     apart: () => `<g transform="translate(-5.2 -3)">${donut(5.6)}</g><g transform="translate(5.2 3.4)">${donut(5.6)}</g>`, none: () => '<path d="M-8 4L-2 -7L3 5L8 -4L-6 -3L6 7Z"/>'
   };
   const many = (v) => Number(v).toLocaleString('en-US'), runsOf = (v) => `${many(v)} run${v === 1 ? '' : 's'}`;

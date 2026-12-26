@@ -16,14 +16,15 @@ const MEASURES = {
   d_s: ["Dimension d_s", (c) => c.probes.d_s.read ? [num(c.probes.d_s.middle), `read on ${c.probes.d_s.read} of ${c.runs}`] : ["none", refusal(c.probes.d_s.refused[0]?.[0])]],
   cpu: ["Processor time", (c) => [span(c.cpu_middle), c.cpu_floor_middle != null ? `the median; ${span(c.cpu_floor_middle)} to the floor` : `the median so far`]],
 };
-const endsBar = (ends, said = "") => `<span class="ends" data-tip="${esc(said + ends.map(([e, k]) => `${label(e)}: ${k}`).join("; "))}">${byClass(ends).map((c) => `<i class="${c.class === "still going" ? "onway" : ""}" style="flex:${c.runs};--hue:${kindHue(c.name)}"></i>`).join("")}</span>`;
+const endsBar = (ends, said = "") => `<span class="ends" data-tip="${esc(said + ends.map(([e, k, thin]) => `${label(e)}: ${k}${thin ? `, ${thin === k ? "all" : thin} thin` : ""}`).join("; "))}">${byClass(ends).map((c) => (c.class === "still going" ? `<i class="onway" style="flex:${c.runs}"></i>` : `${c.runs > c.thin ? `<i style="flex:${c.runs - c.thin};--hue:${kindHue(c.name)}"></i>` : ""}${c.thin ? `<i class="thin" style="flex:${c.thin};--hue:${kindHue(c.name)}"></i>` : ""}`)).join("")}</span>`;
 const cellOf = (law, n) => S.summary?.cells.find((c) => c.law === law && c.n === n);
-function drawMatrix() {
+const drawMatrix = () => unlessPressed(drawTable);
+function drawTable() {
   $("measures").innerHTML = Object.entries(MEASURES).map(([id, [name]]) => `<button type="button" data-measure="${id}" aria-pressed="${id === S.measure}">${name}</button>`).join("");
   const sizes = [...new Set([...S.state.rungs, ...S.summary.cells.map((c) => c.n)])].sort((a, b) => a - b);
   let out = `<table class="matrix"><thead><tr><th>Law</th>${sizes.map((n) => `<th>N = ${big(n)}</th>`).join("")}</tr></thead><tbody>`;
   for (const law of S.state.laws) {
-    out += `<tr style="--hue:${hue(law.id)}"><th scope="row" data-law="${law.id}"><b>${esc(law.name)}</b><span>${esc(law.aims)}</span></th>`;
+    out += `<tr style="--hue:${hue(law.id)}"><th scope="row" data-law="${law.id}">${hashLink(law)}<span>${isNamed(law) ? `${esc(law.name)}: ` : ""}${esc(law.formula)}, <i>${heatIn(law)}</i></span>${lawActs(law)}</th>`;
     for (const n of sizes) {
       const c = cellOf(law.id, n);
       if (!c || !c.runs && !c.going) { out += c?.asked ? `<td data-n="${big(n)}"><button type="button" data-law="${law.id}" data-n="${n}" aria-pressed="${law.id === S.law && n === S.n}"><span class="sub">${[c.asked - c.paused ? `${big(c.asked - c.paused)} waiting` : "", c.paused ? `${big(c.paused)} paused` : ""].filter(Boolean).join(", ")}</span>${tooWarm(law, n) ? `<span class="sub warm">too warm: melts below beta ${law.melts[n]}</span>` : ""}</button></td>` : `<td class="none" data-n="${big(n)}">${tooWarm(law, n) ? `no runs: a sheet of this size melts at beta ${law.betas?.[n] ?? law.beta}` : "no runs"}</td>`; continue; }
@@ -33,7 +34,7 @@ function drawMatrix() {
     }
     out += "</tr>";
   }
-  $("matrix").innerHTML = out + "</tbody></table>";
+  $("matrix").innerHTML = `${out}</tbody></table>${D.admin ? `<p class="addlaw"><a class="go small" href="#custom">Add a law</a><span id="lawsaid" role="status"></span></p>` : ""}`;
   $("matrixfoot").innerHTML = S.summary.cells.some((c) => c.runs + c.going) ? "" : `No finished runs for this engine and start yet.${D.admin ? ` <a href="#run" style="color:inherit">Start some</a>.` : ""}`;
 }
 
@@ -42,7 +43,7 @@ function fillForm() {
   const st = S.state, usable = st.engines.filter((e) => !e.part_only), chosen = new Set([...document.querySelectorAll("#a-laws input:checked")].map((i) => i.value)), first = !S.form, ids = st.laws.map((l) => l.id).join();
   if (S.formLaws !== ids) {
     const before = (S.formLaws || "").split(","); S.formLaws = ids; /* a law that has just come is ticked */
-    $("a-laws").innerHTML = st.laws.map((l) => `<label><input type="checkbox" value="${l.id}" ${first ? (l.at_first ? "checked" : "") : chosen.has(l.id) || !before.includes(l.id) ? "checked" : ""}><b>${esc(l.name)}${l.control ? ", the control" : ""}</b><span>${esc(l.formula)}, ${esc(heatOf(l))}</span>${l.own ? `<button type="button" class="drop" data-drop="${l.id}" title="Remove this law and its runs">Remove</button>` : ""}</label>`).join(""); if (!first) countRuns();
+    $("a-laws").innerHTML = st.laws.map((l) => `<label><input type="checkbox" value="${l.id}" ${first ? (l.id === FIRST_LAW ? "checked" : "") : chosen.has(l.id) || !before.includes(l.id) ? "checked" : ""}><b>${esc(lawSaid(l))}</b><span>${esc(l.formula)}, ${esc(heatOf(l))}</span></label>`).join(""); if (!first) countRuns();
   }
   if (!first) return; S.form = true;
   $("a-sizes").innerHTML = st.rungs.map((n) => `<label><input type="checkbox" value="${n}" checked>N = ${big(n)}</label>`).join("");
@@ -67,7 +68,6 @@ $("ask").addEventListener("submit", async (e) => {
   catch (w) { said.className = "said wrong"; said.textContent = w.message; } finally { countRuns(); }
 });
 $("ownadd").onclick = async () => { const v = Object.fromEntries(["k", "anchor", "square", "overlap", "beta", "swap"].map((n) => [n, +$("ask").elements[n].value])), said = $("a-said"); said.className = "said"; try { const l = await ask("/api/law", v); said.textContent = `Added ${l.name}.`; await look(); countRuns(); } catch (w) { said.className = "said wrong"; said.textContent = w.message; } };
-$("a-laws").addEventListener("click", async (e) => { const id = e.target.dataset.drop; if (!id) return; e.preventDefault(); try { await ask("/api/law/drop", { id }); if (S.law === id) S.law = "d4n"; S.seen = ""; await look(); countRuns(); } catch (w) { $("a-said").className = "said wrong"; $("a-said").textContent = w.message; } });
 $("workers").addEventListener("change", (e) => ask("/api/workers", { count: +e.target.value }).then(look));
 /* how far a run is above the lowest energy, both ways on a log scale; all the boxes begin at the same height, and at the tenth sweep: the fall before it is over in a moment and would take half of the height */
 const SPARK_FROM = 10;
@@ -103,7 +103,7 @@ function drawRun() {
   if (!st.running.length) $("running").innerHTML = `<p class="empty">${st.race ? "The engine race has the machine to itself. Runs go on when it ends." : st.paused ? `${big(st.counts.queued || 0)} runs wait.${D.admin ? " Everything is stopped: press Resume all, and those already begun go on from the move they were saved at." : " Everything is stopped for now."}` : st.counts.paused ? `Nothing runs. ${runsSaid(st.counts.paused)} ${st.counts.paused === 1 ? "is" : "are"} paused.` : `Nothing runs.${D.admin ? " Set how many seeds you want above." : ""}`}</p>`;
   const { begun, seconds } = st.kept, ended = st.counts.done || 0;
   $("keptsaid").textContent = ended + begun ? `${big(ended)} run${ended === 1 ? "" : "s"} ended${begun ? `, ${big(begun)} still going` : ""}, ${span(seconds)} of processor time.` : "No run has ended or been saved yet."; $("keptcsv").hidden = !(ended + begun);
-  $("batches").innerHTML = st.batches.length ? st.batches.map((b) => { const a = b.asked, open = b.queued + b.running + b.paused; return `<div class="batch"><p><b>${a.laws.map((id) => esc(st.laws.find((l) => l.id === id)?.name || id)).join(", ")}</b> at N = ${a.sizes.map(big).join(", ")}</p><small>seeds ${big(a.first_seed)} to ${big(a.first_seed + a.seeds - 1)}, from ${FROM_START[a.start] && a.start === "both" ? FROM_START.both : a.start}, ${esc(st.engines.find((e) => e.id === a.engine)?.label || a.engine)}${a.until === "gsd" ? ", to GSD\u2019s own end" : ""}${Object.values(a.sweeps).some(Boolean) ? ", with sweep limits" : ""}. ${big(b.done)} of ${big(b.runs)} done${b.paused ? `, ${big(b.paused)} paused` : ""}${b.failed ? `, ${big(b.failed)} failed` : ""}${b.cancelled ? `, ${big(b.cancelled)} dropped` : ""}</small><div class="acts keeper">${b.queued + b.running ? `<button type="button" data-line="pause" data-batch="${b.id}">Pause</button>` : ""}${b.paused ? `<button type="button" data-line="go" data-batch="${b.id}">Resume</button>` : ""}${open ? `<button type="button" data-stop="${b.id}">Drop</button>` : `<button type="button" data-delete="${b.id}">Delete</button>`}</div><div class="bar"><i style="flex:${b.done}"></i><i class="r" style="flex:${b.running}"></i><i class="f" style="flex:${b.failed}"></i><i class="p" style="flex:${b.paused}"></i><span style="flex:${b.queued + b.cancelled}"></span></div></div>`; }).join("") : `<p class="empty">Nothing asked for yet.</p>`;
+  $("batches").innerHTML = st.batches.length ? st.batches.map((b) => { const a = b.asked, open = b.queued + b.running + b.paused; return `<div class="batch"><p><b>${a.laws.map((id) => esc(lawAt(id) ? hashOf(lawAt(id)) : id)).join(", ")}</b> at N = ${a.sizes.map(big).join(", ")}</p><small>seeds ${big(a.first_seed)} to ${big(a.first_seed + a.seeds - 1)}, from ${FROM_START[a.start] && a.start === "both" ? FROM_START.both : a.start}, ${esc(st.engines.find((e) => e.id === a.engine)?.label || a.engine)}${a.until === "gsd" ? ", to GSD\u2019s own end" : ""}${Object.values(a.sweeps).some(Boolean) ? ", with sweep limits" : ""}. ${big(b.done)} of ${big(b.runs)} done${b.paused ? `, ${big(b.paused)} paused` : ""}${b.failed ? `, ${big(b.failed)} failed` : ""}${b.cancelled ? `, ${big(b.cancelled)} dropped` : ""}</small><div class="acts keeper">${b.queued + b.running ? `<button type="button" data-line="pause" data-batch="${b.id}">Pause</button>` : ""}${b.paused ? `<button type="button" data-line="go" data-batch="${b.id}">Resume</button>` : ""}${open ? `<button type="button" data-stop="${b.id}">Drop</button>` : `<button type="button" data-delete="${b.id}">Delete</button>`}</div><div class="bar"><i style="flex:${b.done}"></i><i class="r" style="flex:${b.running}"></i><i class="f" style="flex:${b.failed}"></i><i class="p" style="flex:${b.paused}"></i><span style="flex:${b.queued + b.cancelled}"></span></div></div>`; }).join("") : `<p class="empty">Nothing asked for yet.</p>`;
   if (document.activeElement !== $("workers")) $("workers").value = st.workers.wanted;
 }
 $("batches").addEventListener("click", async (e) => { const { stop, delete: gone, line, batch } = e.target.dataset; if (line) await ask("/api/line", { do: line, batch: +batch }); else if (stop) await ask("/api/stop", { what: "batch", id: +stop }); else if (gone) { if (e.target.dataset.sure) { await ask("/api/delete", { batch: +gone }); S.seen = ""; } else { e.target.dataset.sure = 1; e.target.textContent = "Delete its runs?"; return; } } else return; look(); });
@@ -124,7 +124,7 @@ async function raceLength() {
 function drawRaceForm() {
   if (!D.admin || $("raceask").childElementCount) return;
   const box = (name, value, text, on) => `<label><input type="checkbox" name="${name}" value="${value}" ${on ? "checked" : ""}>${esc(text)}</label>`, pick = (id, all, on, word) => `<select id="${id}">${all.map((v) => `<option value="${v}" ${v === on ? "selected" : ""}>${word(v)}</option>`).join("")}</select>`;
-  $("raceask").innerHTML = `<div>${S.state.laws.map((l) => box("rl", l.id, l.name, l.control)).join("")}</div><div>${S.state.rungs.map((n) => box("rn", n, `N = ${big(n)}`, true)).join("")}</div><div>${Object.entries(FROM).map(([id, said]) => box("rs", id, `from ${said}`, true)).join("")}</div><div><label>Time each ${pick("r-seconds", [10, 30, 120, 600], 30, (v) => (v < 60 ? `${v} s` : `${v / 60} min`))}</label><label>Seeds ${pick("r-seeds", [1, 3, 5, 10], 3, String)}</label><button type="button" id="racego">Race the engines</button><span class="hint" id="racelong"></span></div>`;
+  $("raceask").innerHTML = `<div>${S.state.laws.map((l) => box("rl", l.id, lawSaid(l), l.control)).join("")}</div><div>${S.state.rungs.map((n) => box("rn", n, `N = ${big(n)}`, true)).join("")}</div><div>${Object.entries(FROM).map(([id, said]) => box("rs", id, `from ${said}`, true)).join("")}</div><div><label>Time each ${pick("r-seconds", [10, 30, 120, 600], 30, (v) => (v < 60 ? `${v} s` : `${v / 60} min`))}</label><label>Seeds ${pick("r-seeds", [1, 3, 5, 10], 3, String)}</label><button type="button" id="racego">Race the engines</button><span class="hint" id="racelong"></span></div>`;
   $("raceask").onchange = raceLength; raceLength();
   $("racego").onclick = async () => { const said = $("racesaid"); said.className = "said"; try { if (S.state.race) await ask("/api/race/stop", {}); else await ask("/api/race", raceAsked()); await look(); } catch (w) { said.className = "said wrong"; said.textContent = w.message; } };
 }
@@ -142,7 +142,7 @@ async function drawRace() {
   S.race = await ask(`/api/race?law=${S.raceLaw}`); const has = st.laws.filter((l) => S.race.laws?.includes(l.id));
   if (has.length && !has.some((l) => l.id === S.raceLaw)) { S.raceLaw = has[0].id; S.race = await ask(`/api/race?law=${S.raceLaw}`); }
   if (st.race) { said.className = "said"; said.textContent = st.race.waiting ? "Saving the runs under way, so the race has the machine to itself." : `Racing for ${span(st.race.elapsed)}, at most ${span(st.race.at_most)}: ${big(st.race.rows)} races run so far.`; } else if (!said.classList.contains("wrong")) said.textContent = S.race.made ? !S.race.rows.length && S.race.error ? `The race ended before anything was timed: ${S.race.error}.` : `Last raced on ${S.race.processor}, ${new Date(S.race.made * 1000).toLocaleString()}.${S.race.error ? ` It ended early: ${S.race.error}.` : ""}` : "Not raced yet on this machine.";
-  $("racelaws").innerHTML = has.map((l) => `<button type="button" data-racelaw="${l.id}" aria-pressed="${l.id === S.raceLaw}">${esc(l.name)}</button>`).join("");
+  $("racelaws").innerHTML = has.map((l) => `<button type="button" data-racelaw="${l.id}" aria-pressed="${l.id === S.raceLaw}">${esc(lawSaid(l))}</button>`).join("");
   const mine = S.race.rows.filter((r) => r.engine in RACERS), label = (id) => st.engines.find((e) => e.id === id)?.label || id, sizes = [...new Set(mine.map((r) => r.n))].sort((a, b) => a - b), names = Object.keys(RACERS).filter((e) => mine.some((r) => r.engine === e));
   const mark = ([ink, dash, wide]) => `<svg viewBox="0 0 22 8"><path d="M0 4H22" stroke="${ink}" stroke-width="${wide}" stroke-dasharray="${dash}"/></svg>`;
   $("racechart").innerHTML = mine.length ? `<p class="legend racers">${names.map((e) => `<span>${mark(RACERS[e])} ${esc(label(e))}</span>`).join("")}</p>` + sizes.map((n) => raceSize(mine.filter((r) => r.n === n), n, names, label)).join("") : "";
@@ -193,7 +193,8 @@ async function look() {
   if (looking) return; looking = true;
   try {
     S.state = await ask("/api/state"); $("offline").hidden = true; tellBuild(S.state.identity); if (D.began !== S.state.identity.began) { if (D.began) whoAmI(); D.began = S.state.identity.began; } drawTop(); fillForm();
-    const seen = [S.state.counts.done, S.state.running.length ? Math.floor(Date.now() / 5000) : 0, S.engine, S.start, S.formLaws].join(), v = view(), stale = S.seen !== seen && (!S.summary || Date.now() - (S.at || 0) > 4000 || S.asked !== S.engine + S.start);
+    if (!lawAt(S.law)) S.law = FIRST_LAW;
+    const seen = [S.state.counts.done, S.state.counts.paused, S.state.counts.cancelled, S.state.running.length ? Math.floor(Date.now() / 5000) : 0, S.engine, S.start, S.formLaws].join(), v = view(), stale = S.seen !== seen && (!S.summary || Date.now() - (S.at || 0) > 4000 || S.asked !== S.engine + S.start);
     if (stale) { S.summary = await ask(`/api/summary?engine=${S.engine}&start=${S.start}`); S.seen = seen; S.at = Date.now(); S.asked = S.engine + S.start; }
     if (v === "compare" && (stale || !$("matrix").childElementCount)) drawCompare();
     if (v === "run") { drawRun(); drawFailed(); }
@@ -206,6 +207,7 @@ function turn() { const v = view(), law = location.hash.startsWith("#law=") && b
 addEventListener("hashchange", async () => { if (!(await comeIn())) turn(); });
 let sized; addEventListener("resize", () => { clearTimeout(sized); sized = setTimeout(() => { if (view() === "compare" && S.summary) drawCell(); if (O?.film) drawTimeline(O); }, 150); });
 document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-lawdo],[data-lawopen]")) return;
   const t = e.target.closest("[data-measure],[data-racelaw],.matrix [data-law],[data-run],[data-only],[data-more],[data-first],[data-grow],[data-open]"); if (!t) return;
   if (t.dataset.only) { const side = t.dataset.only, name = t.dataset.name; G.only[side] = name && G.only[side] !== name ? name : null; G.page[side] = 0; drawCell(); return; }
   if (t.dataset.more) { otherSeeds(t.dataset.more); return; }
@@ -218,9 +220,9 @@ document.addEventListener("change", (e) => { if (e.target.matches("[data-rows]")
 $("f-engine").onchange = (e) => { S.engine = e.target.value; look(); }; $("f-start").onchange = (e) => { S.start = e.target.value; look(); };
 $("theme").onclick = () => { const dark = document.documentElement.dataset.theme !== "light"; document.documentElement.dataset.theme = dark ? "light" : "dark"; store.set("theme", document.documentElement.dataset.theme); readColours(); };
 const theme = store.get("theme", ""); if (theme) document.documentElement.dataset.theme = theme;
-S.law = store.get("law", "d4n");
+S.law = store.get("law", FIRST_LAW);
 readColours();
 big3d = new Player($("graphcanvas"), COLOURS, { zoom: true, ontick: tickOpen });
 /* it opens on the smallest size, whose seeds end first, of the law looked at last, or of degree 4 where that one has no runs */
-comeIn().then((came) => came || whoAmI()).then(look).then(() => { if (S.summary && !S.summary.cells.some((c) => c.law === S.law)) S.law = "d4n"; if (S.summary) S.n = Math.min(...S.summary.cells.filter((c) => c.law === S.law).map((c) => c.n), ...(S.summary.cells.some((c) => c.law === S.law) ? [] : S.state.rungs)); turn(); });
+comeIn().then((came) => came || whoAmI()).then(look).then(() => { if (S.summary && !S.summary.cells.some((c) => c.law === S.law)) S.law = FIRST_LAW; if (S.summary) S.n = Math.min(...S.summary.cells.filter((c) => c.law === S.law).map((c) => c.n), ...(S.summary.cells.some((c) => c.law === S.law) ? [] : S.state.rungs)); turn(); });
 let beat = 0; setInterval(() => { if (!document.hidden && (D.admin || ++beat % 2)) look(); }, 1500); /* a visitor's page asks half as often */

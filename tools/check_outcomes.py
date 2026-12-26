@@ -10,12 +10,13 @@ from pretend import ends
 from lab import leaning
 
 WEB = Path(__file__).resolve().parents[1] / "web"
-CLASSES = {1: "torus", 2: "Klein bottle", 3: "sphere", 4: "projective plane", 5: "other", 6: "apart", 7: "none"}
+CLASSES = {1: "torus", 2: "Klein bottle", 3: "sphere", 4: "projective plane", 5: "other", 6: "space", 7: "apart", 8: "none"}
 NAMES = {  # lab/runner.py name_of_the_end, lab/cubes.py, lab/leaning.py
     "open": ("above the floor", "still going", leaning.OPEN, ""), "torus": ("torus", "torn torus"), "Klein bottle": ("Klein bottle", "torn Klein bottle"), "sphere": ("sphere",), "projective plane": ("projective plane",),
     "other": ("\u03c7 = \u221216, one-sided", "\u03c7 = \u221216, two-sided", "one-sided surface", "torn two-sided surface"),
     "apart": ("2 tori", "3 Klein bottles", "Klein bottle + torus", "2\u00d7 Klein bottle + torus", "2 \u03c7 = \u22128, one-sided", "8 cubes", "cubes", "2 torn tori", "torn torus + torus", "2 spheres", "2 one-sided surfaces"),
-    "none": ("floor, no closed sheet", "settled, no closed sheet", "floor, sheet not read", "pinched sheet", "closed ladders", "ladders", "ladders and cubes", "3-torus", "a twisted flat 3D space", "2 flat 3D spaces", "floor, no 3D space"),
+    "none": ("floor, no closed sheet", "settled, no closed sheet", "floor, sheet not read", "pinched sheet", "closed ladders", "ladders", "ladders and cubes", "floor, no 3D space"),
+    "space": ("3-torus", "a twisted flat 3D space", "2 flat 3D spaces"),
     "tube": ("sheet or tube", "2 sheets or tubes"), "one-sided": ("one-sided tangle",), "two-sided": ("two-sided tangle",)}
 wrong = 0
 

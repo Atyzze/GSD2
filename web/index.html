@@ -45,7 +45,7 @@
 
 <section id="view-run" class="view" hidden>
   <section class="seedbox" aria-label="Seeds of a law">
-    <div class="lawline"><label>Law <select id="s-law"></select></label><span id="s-said"></span><button type="button" class="keeper" id="s-hold" hidden></button></div>
+    <div class="lawline"><label>Law <select id="s-law"></select></label><span id="s-said"></span><span id="s-acts" class="keeper"></span></div>
     <div class="scroll" id="s-grid"></div>
     <div class="line keeper"><button type="button" class="go small" id="s-fill" hidden></button></div>
     <p class="said keeper" id="s-note" role="status"></p>
@@ -153,7 +153,7 @@
 
 <section id="view-custom" class="view" hidden>
   <div class="studyhead">
-    <h2>Write a law</h2>
+    <h2>Add or change a law</h2>
     <p>The card is the law. It opens on the known one, whose graphs close into tori and Klein bottles. Press or drag any part to change it: a term and how it goes with N, where and how moves are tried, and the temperature, which can follow the size of the graph by a ratio you give.</p>
     <div class="line"><label>Start from <select id="c-from"></select></label>
       <button type="button" id="c-was">As it was</button>
@@ -162,13 +162,13 @@
   <div id="c-card" class="customcard"></div>
   <div id="c-look" class="customlook" aria-live="polite"></div>
   <form id="c-ask" class="ask customask" autocomplete="off">
-    <h2>Run it</h2>
-    <p class="hint">Kept, it stands among the laws on the Run page, where you set how many of its seeds run at each size.</p>
+    <h2>Add it to the grid</h2>
+    <p class="hint">A law goes by its hash. Any change on the card makes another law, with a hash and seeds of its own; the one it came from stays as it is.</p>
     <fieldset class="line"><legend>Name</legend><input id="c-name" type="text" maxlength="40" placeholder="its hash, if you give none" aria-label="A name for this law"></fieldset>
-    <div class="line"><button class="go" id="c-go">Keep it and set its seeds</button><button type="button" id="c-keep">Only keep it</button></div>
-    <p class="said" id="c-said" role="status"></p>
+    <div class="line"><button class="go" id="c-go">Add it and set its seeds</button><button type="button" id="c-keep">Only add it</button></div>
+    <p class="said" id="c-told" role="status"></p>
   </form>
-  <h2 class="ownhead">Your laws</h2>
+  <h2 class="ownhead">The laws in the grid</h2>
   <div id="c-own"></div>
 </section>
 </main>
@@ -196,6 +196,7 @@
 <script src="cell.js"></script>
 <script src="study.js"></script>
 <script src="custom.js"></script>
+<script src="laws.js"></script>
 <script src="seeds.js"></script>
 <script src="door.js"></script>
 <script src="app.js"></script>

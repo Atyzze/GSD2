@@ -113,8 +113,8 @@ with tempfile.TemporaryDirectory() as folder:
     lab = Fresh(Path(folder))
     held = {row["law"]: row["count"] for row in lab.store.ask("SELECT law, COUNT(*) AS count FROM runs GROUP BY law")}
     check(f"a new folder begins with these: {held}", held == {"d4n": 400})
-    others = [law["id"] for law in laws.BUILT_IN if law["id"] != "d4n"]
-    check(f"and the others, {', '.join(others)}, can still be asked for", lab.ask_for({"laws": others, "sizes": [64], "seeds": 3})["asked"] == 9)
+    others = [lab.keep_law({"spec": laws.whole(law)})["id"] for law in laws.EXAMPLES]
+    check(f"and the others, {', '.join(others)}, can be asked for once they are added", lab.ask_for({"laws": others, "sizes": [64], "seeds": 3})["asked"] == 9)
     lab.store.db.close()
 
 for host, port, wanted in (("127.0.0.1", 8770, "http://127.0.0.1:8770"), ("0.0.0.0", 8800, "http://127.0.0.1:8800"), ("192.168.1.5", 8770, "http://192.168.1.5:8770")):

@@ -14,7 +14,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import BUILD, DATA, laws
+from . import BUILD, DATA, laws, pieces
 from . import cubes as C
 from .film import CAMERA, FLOOR, AtTheFloor, Filmed, FromTheFirstMove
 from graph_scale_dynamics.research import closed_sheets
@@ -252,7 +252,7 @@ def result_of(job: dict, law: dict, spec: dict, policy: dict, *, envelope: dict 
     engines = {name.split(",")[0].removeprefix("gsd-"): row for name, row in said["quiet"].items()}
     lowest_seen = min([energy, *(float(row["energy"]) for row in rows)]) / n
     return {"reason": reason, "classed": classed, "settled_how": how, "sweeps": sweeps, "energy": energy, "energy_a_node": round(energy / n, 6), "floor_a_node": None if floor is None else round(floor / n, 6),
-            "above": above, "reached": bool(reached), "lowest_seen": round(lowest_seen, 6), "end": name_of_the_end(law, n, reached, sheet, cube, ladders_of(n, edges) if law["k"] == 3 and not reached else None, floor), "sheet": sheet, "cubes": cube, "probes": probes, "curvature": kappa,
+            "above": above, "reached": bool(reached), "lowest_seen": round(lowest_seen, 6), "end": name_of_the_end(law, n, reached, sheet, cube, ladders_of(n, edges) if law["k"] == 3 and not reached else None, floor), "sheet": sheet, "made_of": pieces.of(n, edges) if sheet.get("closed") else None, "cubes": cube, "probes": probes, "curvature": kappa,
             "edges": len(edges), "mean_degree": round(2 * len(edges) / n, 4), "right_degree": None if law["k"] is None else round(sum(d == int(law["k"]) for d in degrees) / n, 4),
             "pieces": sheet.get("pieces") or _pieces(n, edges), "changes": sum(int((chain.get("accepted") or {}).get(kind) or 0) for kind in ("add", "delete", "swap")),
             "cpu_run": round(cpu, 3), "cpu_probes": round(probing, 3), "by_engine": engines, "left_out": said.get("left_out"), "lab_build": BUILD, "curve": thinned(rows, n)}, edges
