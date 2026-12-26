@@ -130,17 +130,6 @@ function ways(curves, kinds) {
   return `<svg viewBox="0 0 ${W} ${H}" width="100%">${ticks(top).map((v) => `<path class="ax" d="M${L} ${y(v)}H${W - R}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join("")}${by.map((v) => `<text x="${x(v)}" y="${H - B + 19}" text-anchor="middle">${v >= 1000 ? short(v) : v}</text>`).join("")}<path class="floor" d="M${L} ${y(0)}H${W - R}"/>${lines.sort((a, b) => (S.picked === a.id) - (S.picked === b.id)).map((c) => `<path class="way ${S.picked === c.id ? "on" : ""}" style="--hue:var(--k${kinds.get(c.id) || 0})" data-run="${c.id}" d="M${c.curve.map((p) => `${x(p[0]).toFixed(1)} ${y(p[1] - c.floor).toFixed(1)}`).join("L")}"/>`).join("")}</svg>`;
 }
 
-/* ---- the graph in the middle of the dial */
-let dialShape, shown = null;
-function showOnDial() {
-  const c = [cellOf(S.law, S.n), ...S.summary.cells.filter((x) => x.law === S.law).sort((a, b) => a.n - b.n)].find((x) => x?.points.length);
-  if (!c) { shown = null; dialShape.film = null; $("shapesaid").textContent = "No run of this law yet"; return; }
-  const best = [...c.points].sort((a, b) => a.above - b.above || a.seed - b.seed)[0], key = `${best.id}/${best.going ? Math.round(3 * Math.log10(best.sweeps)) : ""}`;
-  $("shapesaid").textContent = `Seed ${best.seed} at N = ${big(c.n)}: ${label(nameOf(best))}${best.going ? " so far" : ""}`; if (shown === key) return; shown = key;
-  const load = async () => { try { const film = await fetchFilm(best.id); if (shown !== key || !film.frames.length) return; dialShape.onpress = () => openRun(best.id); dialShape.show(best.id, film, { k: S.state.laws.find((l) => l.id === S.law).k }); } catch { if (shown === key) shown = null; } };
-  load();
-}
-
 /* ---- one seed, large: replayed, or live while it runs */
 let big3d, O = null, readAt = 0;
 async function openRun(id, live = false) {

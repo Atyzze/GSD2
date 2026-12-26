@@ -28,10 +28,12 @@ The Rust engine is the only one that needs a step of its own: `tools/build_rust.
 
 ## Watching
 
+- **The card and the table.** On Compare stands GSD's card of the chosen law, beside the table of laws by sizes. Above its dashed line is the law. Under it is what its ended runs became: a line for every size that has any, the largest on top, with the share of each shape, the number of runs and a stripe shared out in the shapes' colours. Point at a share to read which shapes are counted in it.
 - **Films.** Every run is filmed from the empty graph on: 24 frames for each tenfold of sweeps (12 above 1,024 nodes), each the exact graph at that moment. Filming changes no move. On the page a film plays to the last graph. There no link changes any more, but the drawing goes on until the shape has relaxed; it rests four seconds and plays again, while it keeps turning. A run that you watch live ends the same way: its last graph stays and relaxes before the film begins. Drag to turn it yourself, scroll to come nearer, press or drag on the line under it to go to a moment.
 - **Where nodes sit is only drawing.** Links pull and nodes push, and as the last graph fills in, each node is drawn to its place in it, so the shape opens instead of ending in a tangle. Which links exist at each moment is the run.
-- **Run this seed first.** It gets a core at once, takes no turns and gives way to nobody until it ends. The run it displaces is saved and goes on later. While the queue is paused, only seeds put first run. "Live" shows its graph as it is now, about three times a second.
-- **Slots.** Under *Running now* on the Run page, the bar under a run fills up in its slot of one minute, so you see which runs have just come in, how long each has been there and which are about to leave. A run put first has a striped bar: it keeps its slot until it ends.
+- **Run this seed first.** It gets a core at once, takes no turns and gives way to nobody until it ends. It stands on top of *Running now*, in amber, and stays there. The run it displaces is saved and goes on later. While the queue is paused, only seeds put first run. "Live" shows its graph as it is now, about three times a second.
+- **Running now.** On the Run page every run under way has a box; press it anywhere to open the run. Its colour is the state it is in, not its law: amber for one put first, blue for one that takes its turn, green for one at the lowest energy, grey for one that is being saved. The boxes put first come before all others. In each stand the time the run has had in all its slots and in this one. The bar under it fills up in its slot of one minute; a run put first has a striped bar, for it keeps its slot until it ends.
+- **All runs so far**, under the form on the Run page, counts every run and its processor time, and saves them all as a CSV.
 - **When a waiting seed has its next slot.** Open it: under its name stand how many runs wait before it and when its slot comes, and a bar fills up until then. The time follows from the slots still to be given before it. One that has had fewer turns can get several of them, and a slot counts for as long as runs of that law and size have kept theirs so far, a minute at most. It is an estimate: it moves when you ask for more runs, put one first or change the number of workers.
 - **Two rooms.** *At the lowest energy* holds seeds that ended with an energy equal to the lower bound of the law, so no graph can go lower. *Still on their way* holds the rest, with what each looks like so far. A run ends on the move that gets it there. Both show one seed of each type first, then a second of each, as many as fit.
 
@@ -142,6 +144,7 @@ uv run python tools/check_custom.py                # are custom laws GSD's own, 
 uv run python tools/check_draws.py                 # are the engines under the Optimizations page exact?
 uv run python tools/check_slots.py                 # does every run get its slots of one minute, in turn? (made-up runs on a made-up clock)
 uv run python tools/check_line.py                  # does a waiting run get its slot when the page says it will? (the same)
+uv run python tools/check_run_page.py              # do runs put first stay on top, and is the time told of a run all it has had? (the same)
 uv run python tools/check_runs.py                  # does a run on the Compare page, its film and its end hold, change by change? (some three minutes)
 ```
 

@@ -14,6 +14,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from time import perf_counter
 from urllib.parse import parse_qs, urlsplit
 
 from . import BUILD, DATA, GSD, NAME, ROOT, bench, laws, leaning, worker
@@ -25,6 +26,7 @@ from .watching import Watching
 SEEDS_AT_MOST, RUNS_AT_MOST = 10_000, 200_000
 SEEDS_A_ROUND = 10
 SEEDS_AT_FIRST = 100  # of every law at every size, asked for by itself in a new folder
+KEPT_HOLDS = 5.0  # seconds that the sum over all runs stands before it is made again
 NOT_THERE = {"above the floor", "closed ladders", "ladders and cubes"}
 
 
@@ -71,6 +73,7 @@ class Lab(Watching):
         self.seen: dict[int, dict] = {}
         self.pace: tuple[float, dict] = (0.0, {})
         self.others: tuple = (None, 0.0, [])
+        self.kept: tuple[float, dict] = (0.0, {})
         self.moving = time.time()
         for at, law in enumerate(laws.BUILT_IN):
             self.store.do("INSERT INTO laws (id, at, law) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET at=excluded.at, law=excluded.law", law["id"], at, json.dumps(law))
@@ -288,7 +291,7 @@ class Lab(Watching):
         elif kind == "stopped":
             if found[1] is not None and found[2] is not None:
                 self.store.keep_how_it_goes(run, found[1], found[2])
-            self.store.do("UPDATE runs SET status=?, began=NULL, turns=turns+? WHERE id=?", "queued" if then in (None, "turn") else then, int(then == "turn"), run)
+            self.store.do("UPDATE runs SET status=?, began=NULL, turns=turns+?, had=? WHERE id=?", "queued" if then in (None, "turn") else then, int(then == "turn"), self._time_of(one), run)
             if then == "cancelled":
                 worker.state_file(self.data, run).unlink(missing_ok=True)
         else:
@@ -338,13 +341,14 @@ class Lab(Watching):
         for one in self.workers.values():
             if not one["ready"] or one["run"] is not None:
                 continue
-            found = self.store.ask(f"SELECT id, law, n, seed, start, engine, sweeps, seconds, until, turns, first, goes FROM runs WHERE status='queued'{among} ORDER BY first DESC, near DESC, turns, batch DESC, place, id LIMIT 1")
+            found = self.store.ask(f"SELECT id, law, n, seed, start, engine, sweeps, seconds, until, turns, first, had, goes FROM runs WHERE status='queued'{among} ORDER BY first DESC, near DESC, turns, batch DESC, place, id LIMIT 1")
             if not found:
                 return
             [row] = found
             self.store.do("UPDATE runs SET status='running', began=? WHERE id=?", time.time(), row["id"])
-            before = row.pop("goes")  # as it was when it was set aside, until its worker has more to tell
-            one.update(run=row["id"], goes=json.loads(before) if before and worker.state_file(self.data, row["id"]).is_file() else None, began=time.time(), job=row)
+            had, before = row.pop("had"), row.pop("goes")  # as it was when it was set aside, until its worker has more to tell
+            goes_on = worker.state_file(self.data, row["id"]).is_file()  # else it begins anew
+            one.update(run=row["id"], goes=json.loads(before) if before and goes_on else None, began=time.time(), since=time.time(), had=had if goes_on else 0.0, job=row)
             one["pipe"].send(dict(row, law=laws.at_size(self.law(row["law"]), int(row["n"])), stop_file=str(self.stop_file(row["id"])), watched=str(self.watch_file(row["id"])), now=str(self.now_file(row["id"]))))
 
     def _take_turns(self) -> None:
@@ -437,10 +441,9 @@ class Lab(Watching):
         counts = {row["status"]: row["count"] for row in self.store.ask("SELECT status, COUNT(*) AS count FROM runs GROUP BY status")}
         with self.lock:
             running = []
-            for number, one in sorted(self.workers.items()):
-                if one["run"] is not None:
-                    running.append({"worker": number, **{key: one["job"][key] for key in ("id", "law", "n", "seed", "start", "engine", "sweeps", "seconds", "until", "turns", "first")}, "elapsed": round(time.time() - one["began"], 1),
-                                    "slot": self._slot(one), "stopping": one["run"] in self.stopping, "goes": one["goes"]})
+            for number, one in sorted(((number, one) for number, one in self.workers.items() if one["run"] is not None), key=lambda each: (-each[1]["job"]["first"], each[0])):  # those put first on top, the last of them before the others, as in the line
+                running.append({"worker": number, **{key: one["job"][key] for key in ("id", "law", "n", "seed", "start", "engine", "sweeps", "seconds", "until", "turns", "first")}, "elapsed": round(time.time() - one["began"], 1), "total": round(self._time_of(one), 1),
+                                "slot": self._slot(one), "stopping": one["run"] in self.stopping, "goes": one["goes"]})
             live, race = sum(one["ready"] for one in self.workers.values()), None
             if self.racing is not None or self.race_wanted is not None:
                 race = {"waiting": self.racing is None, "rows": len(self.racing["rows"]) if self.racing else 0, "asked": self.racing["asked"] if self.racing else None, "at_most": self.racing["at_most"] if self.racing else None, "elapsed": round(time.time() - self.racing["began"], 1) if self.racing else 0}
@@ -448,9 +451,24 @@ class Lab(Watching):
         for row in self.store.ask("SELECT b.id, b.made, b.asked, b.note, COUNT(r.id) AS runs, SUM(r.status='done') AS done, SUM(r.status='queued') AS queued, SUM(r.status='running') AS running, SUM(r.status='failed') AS failed, "
                                   "SUM(r.status='cancelled') AS cancelled FROM batches b JOIN runs r ON r.batch=b.id GROUP BY b.id ORDER BY b.id DESC LIMIT 40"):
             batches.append(dict(row, asked=json.loads(row["asked"])))
-        return {"identity": self.identity, "processor": self.processor, "cores": self.cores, "threads": self.threads, "workers": {"wanted": self.wanted, "live": live}, "paused": self.paused, "counts": counts, "running": running,
+        return {"identity": self.identity, "processor": self.processor, "cores": self.cores, "threads": self.threads, "workers": {"wanted": self.wanted, "live": live}, "paused": self.paused, "counts": counts, "kept": self._kept(), "running": running,
                 "batches": batches, "race": race, "study": {"on": self.study.asked["on"], "takes": self.study.takes(), "stage": self.study.note.get("stage")}, "left_seconds": self._left(), "laws": [self.told_of(law) for law in self.laws()],
                 "engines": self.engines, "rungs": list(laws.RUNGS), "starts": list(run_path.STARTS), "at": time.time()}
+
+    @staticmethod
+    def _time_of(one: dict) -> float:
+        """All the time a running run has had so far: in its earlier slots, and since it came in now."""
+        return one["had"] + time.time() - one["since"]
+
+    def _kept(self) -> dict:
+        """What the CSV holds, whatever the engine and the start: the runs that have ended, those that have begun, and the processor time of both."""
+        until, held = self.kept
+        if perf_counter() >= until:
+            asked = perf_counter()
+            [held] = self.store.ask("SELECT COALESCE(SUM(status='done'), 0) AS ended, COALESCE(SUM(status<>'done'), 0) AS begun, COALESCE(SUM(CASE WHEN status='done' THEN json_extract(result, '$.cpu_run') + COALESCE(json_extract(result, '$.cpu_probes'), 0) "
+                                    "ELSE json_extract(goes, '$.cpu') END), 0) AS seconds FROM runs WHERE status='done' OR status IN ('queued', 'running') AND goes IS NOT NULL")
+            self.kept = (perf_counter() + KEPT_HOLDS + 20 * (perf_counter() - asked), held)
+        return held
 
     def _left(self) -> float | None:
         """From the mean of the runs already made in each cell; None while a cell that waits has none, or has no limit: nobody can tell how long such a run takes."""

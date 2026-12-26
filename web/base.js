@@ -4,6 +4,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const big = (x) => Number(x).toLocaleString("en-US", { maximumFractionDigits: 0 });
 const short = (x) => { if (!x) return "0"; for (const [v, s] of [[1e12, " T"], [1e9, " G"], [1e6, " M"], [1e3, " k"]]) if (x >= v) return +(x / v).toPrecision(3) + s; return +Number(x).toPrecision(3) + ""; };
 const span = (s) => { if (s == null) return "?"; if (s < 1) return s.toFixed(2) + " s"; if (s < 60) return s.toFixed(s < 10 ? 1 : 0) + " s"; if (s < 5400) return Math.round(s / 60) + " min"; return (s / 3600).toFixed(1) + " h"; };
+const clock = (s) => { const t = Math.floor(s), two = (v) => String(v).padStart(2, "0"); return t < 60 ? `${t} s` : t < 3600 ? `${Math.floor(t / 60)} min ${two(t % 60)} s` : `${big(Math.floor(t / 3600))} h ${two(Math.floor(t / 60) % 60)} min`; }; /* a time that is running */
 const num = (x, d = 2) => (x == null ? "\u2013" : Number(x).toFixed(d).replace("-", "\u2212"));
 const REFUSED = { NO_SCALING_WINDOW: "too small to read", EXPONENTIAL_GROWTH: "grows exponentially", GROWTH_UNDECIDED: "growth undecided", WINDOW_TOO_SHORT: "window too short", WALK_SATURATED: "walk fills the graph" };
 const refusal = (r) => REFUSED[r] || (r || "refused").toLowerCase().replaceAll("_", " ");

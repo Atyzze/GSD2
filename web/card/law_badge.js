@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const VERSION = 'law-badge-6';
+  const VERSION = 'law-badge-7';
   const FAMILIES = [['edge_count', 'degree_anchor', 'degree_anchor_abs', 'degree_square_sum', 'degree_cube_sum', 'degree_fourth_sum', 'degree_neighbor_gradient', 'wedge_count'], ['triangle_count', 'triangle_edge_overlap'], ['square_count', 'induced_square_count', 'square_edge_overlap']];
   const MEANS = {
     edge_count: 'every link', degree_anchor: 'a node whose links are not k in number, by the square of how many too many or too few', degree_anchor_abs: 'a node whose links are not k in number, by how many too many or too few',
@@ -20,10 +20,11 @@
   const ENDS = {
     torus: ['#c98500', 'Torus', 'The skin of a donut: flat everywhere, two ways round, no edge.'], 'Klein bottle': ['#d55181', 'Klein bottle', 'Like a torus, but one way round brings you back mirrored, so it has no inside.'],
     sphere: ['#3987e5', 'Sphere', 'The skin of a ball.'], 'projective plane': ['#9085e9', 'Projective plane', 'The skin of a ball on which opposite points are one and the same.'],
+    other: ['#d95926', 'Another closed sheet', 'A closed surface with more holes or twists than a torus or a Klein bottle.'],
     apart: ['#199e70', 'Several closed sheets', 'It fell into pieces that do not touch, each a closed sheet of its own.'], none: ['#8e9aa7', 'No closed sheet', 'It ended as something else than a smooth surface.']
   };
-  const ENOUGH = 8, ALREADY = 'square', KINDS_SHOWN = 4;
-  const SLOT = 23, APART = 6, LEFT = 15, TAGS = 14, REACH = 36, MARK = 24, MOST = 8, COLD = 0.01, HOT = 10, EDGE = 10, DEEP = 19, TITLE = 28, STUB = 30, GAP = 4, DAY = 14, LETTER = 5.9, LEAST = 0.001, NEAREST = 0.99;
+  const ENOUGH = 8, ALREADY = 'square', PARTS_SAID = 4, SHAPES_IN_ORDER = Object.keys(ENDS), NOTHING_MORE = 'no closed sheet';
+  const SLOT = 23, APART = 6, LEFT = 15, TAGS = 14, REACH = 36, MARK = 24, MOST = 8, COLD = 0.01, HOT = 10, EDGE = 10, DEEP = 19, TITLE = 28, STUB = 30, ROW = 27, STRIPE = 5, COLUMN = 58, GAP = 4, DAY = 14, LETTER = 5.9, LEAST = 0.001, NEAREST = 0.99;
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const terms = () => window.GSD_TERMS || { color: () => '#8e9aa7', label: (op) => String(op).replaceAll('_', ' ') };
   const plain = (v, digits = 3) => String(+Number(v).toPrecision(digits));
@@ -143,17 +144,21 @@
   const TOLD = new Map(), SPECS = new Map();
   const KEPT = 4000, keep = (shelf, key, value) => { shelf.delete(key); shelf.set(key, value); if (shelf.size > KEPT) shelf.delete(shelf.keys().next().value); };
   function endsOf(found) {
-    const sizes = ((found && found.sizes) || []).map((size) => {
-      const own = {};
-      for (const one of size.kinds || []) { const runs = Object.entries(one.starts || {}).reduce((sum, [start, many]) => sum + (start === ALREADY ? 0 : +many || 0), 0), name = one.kind === 'closed' ? one.name : one.kind; if (runs && one.kind !== 'unread') own[name] = (own[name] || 0) + runs; }
-      return { n: +size.n, runs: Object.values(own).reduce((sum, many) => sum + many, 0), kinds: Object.entries(own).sort((a, b) => b[1] - a[1]) };
-    }).filter((size) => size.runs);
-    return sizes.filter((size) => size.runs >= ENOUGH).sort((a, b) => b.n - a.n)[0] || sizes.sort((a, b) => b.runs - a.runs || b.n - a.n)[0] || null;
+    return ((found && found.sizes) || []).map((size) => {
+      const own = {}, parts = {};
+      for (const one of size.kinds || []) {
+        const runs = Object.entries(one.starts || {}).reduce((sum, [start, many]) => sum + (start === ALREADY ? 0 : +many || 0), 0), kind = one.kind !== 'closed' ? one.kind : ENDS[one.name] ? one.name : 'other', name = ENDS[kind] ? kind : 'none';
+        if (!runs || one.kind === 'unread') continue;
+        own[name] = (own[name] || 0) + runs; if (one.name && one.name !== name && one.name !== NOTHING_MORE) { parts[name] = parts[name] || {}; parts[name][one.name] = (parts[name][one.name] || 0) + runs; }
+      }
+      return { n: +size.n, runs: Object.values(own).reduce((sum, many) => sum + many, 0), kinds: SHAPES_IN_ORDER.filter((name) => own[name]).map((name) => [name, own[name], Object.entries(parts[name] || {}).sort((a, b) => b[1] - a[1])]) };
+    }).filter((size) => size.runs).sort((a, b) => b.n - a.n);
   }
   const donut = (r) => `<ellipse rx="${f(r)}" ry="${f(r * 0.66)}" class="wash"/><path d="M${f(-r * 0.5)} ${f(-r * 0.12)}Q0 ${f(r * 0.34)} ${f(r * 0.5)} ${f(-r * 0.12)}M${f(-r * 0.34)} ${f(r * 0.03)}Q0 ${f(-r * 0.26)} ${f(r * 0.34)} ${f(r * 0.03)}"/>`;
   const SHAPES = {
     torus: () => donut(10), 'Klein bottle': () => '<path d="M-1.4 -3.2C-7.6 -0.6 -8.2 9 0 9C8.2 9 7.6 0.4 3.4 -3.4C1.2 -5.6 0.4 -9 -3.2 -9C-7.4 -9 -7.4 -3.8 -4 -1.4C-1.6 0.4 -0.6 3 -0.6 8.8" class="wash"/>',
     sphere: () => '<circle r="8.4" class="wash"/><path d="M-8.4 0Q0 5.4 8.4 0"/>', 'projective plane': () => '<circle r="8.4" class="wash"/><path d="M-5.9 -5.9L5.9 5.9M5.9 -5.9L-5.9 5.9"/>',
+    other: () => '<path d="M-4.6 -5.6C-2.4 -5.6 -1.6 -4.4 0 -4.4S2.4 -5.6 4.6 -5.6C8.2 -5.6 10.4 -3 10.4 0S8.2 5.6 4.6 5.6C2.4 5.6 1.6 4.4 0 4.4S-2.4 5.6 -4.6 5.6C-8.2 5.6 -10.4 3 -10.4 0S-8.2 -5.6 -4.6 -5.6Z" class="wash"/><path d="M-7.4 -0.6Q-4.9 2 -2.4 -0.6M2.4 -0.6Q4.9 2 7.4 -0.6"/>',
     apart: () => `<g transform="translate(-5.2 -3)">${donut(5.6)}</g><g transform="translate(5.2 3.4)">${donut(5.6)}</g>`, none: () => '<path d="M-8 4L-2 -7L3 5L8 -4L-6 -3L6 7Z"/>'
   };
   const many = (v) => Number(v).toLocaleString('en-US'), runsOf = (v) => `${many(v)} run${v === 1 ? '' : 's'}`;
@@ -161,29 +166,34 @@
   const shareOf = (runs, all) => `${runs === all ? 100 : Math.min(99, Math.max(1, Math.round(100 * runs / all)))}%`;
   function restsOn(told) {
     if (!told) return ['', 'What was seen of it: not read yet', 'What the runs of this law ended as is still to come.'];
-    if (told.ends) return [`${runsOf(told.ends.runs)}, N=${many(told.ends.n)}`, `Seen in ${runsOf(told.ends.runs)}`, `Graphs of ${many(told.ends.n)} dots. Read again each time a run of this law ends. Runs that began as a square grid are left out.`];
-    if (told.ended) return [`${runsOf(told.ended.runs)}, N=${many(told.ended.n)}`, `${runsOf(told.ended.runs)} ended`, 'What they ended as was not looked at by their links, so no shape stands here.'];
     if (told.grid) return ['only from the grid yet', `${runsOf(told.grid)} ended, all from the grid`, 'They began as a square grid, which is a closed sheet already. So they are not counted here.'];
     return told.begun ? ['no run ended yet', 'No run ended yet', 'A run of this law is under way here. What it ends as will stand here.'] : ['no run yet', 'No run yet', 'No run of this law has ended in this folder.'];
   }
-  function shapesHtml(told, x) {
-    const ends = told && told.ends;
-    if (!ends) return `<g${tip(told && told.ended ? 'What it became: not looked at' : 'What it becomes: not known yet', told && told.ended ? 'Its runs ended, but no one has told their shapes from their links.' : 'No run of this law has said what it ended as.')} transform="translate(${f(x)} 0)"><rect class="hit" x="-2" y="-12" width="26" height="24"/><circle cx="11" cy="0" r="8.4" class="unknown"/></g>`;
-    const shown = ends.kinds.length > KINDS_SHOWN ? ends.kinds.slice(0, KINDS_SHOWN - 1) : ends.kinds, rest = ends.kinds.slice(shown.length); let at = x;
-    return shown.map(([name, runs]) => {
-      const [colour, head, text] = ENDS[name] || ['#8e9aa7', name, 'A closed sheet.'], share = shareOf(runs, ends.runs), from = at; at += 29 + share.length * LETTER;
-      return `<g data-badge-end="${esc(name)}:${runs}"${tip(`${head}: ${share}`, `${text} ${runs} of ${ends.runs} runs of ${many(ends.n)} dots ended like this.`)}><rect class="hit" x="${f(from - 2)}" y="-12" width="${f(at - from - 1)}" height="24"/><g transform="translate(${f(from + 11)} 0)" style="--own:${colour}" class="glyph">${(SHAPES[name] || SHAPES.sphere)()}</g><text x="${f(from + 23)}" y="3.4" class="weight">${share}</text></g>`;
-    }).join('') + (rest.length ? `<g data-badge-rest="${rest.length}"${tip(`${rest.length} more ends`, `${rest.map(([name, runs]) => `${(ENDS[name] || [0, name])[1]}: ${runs} of ${ends.runs}`).join('. ')}.`)}><rect class="hit" x="${f(at - 2)}" y="-12" width="22" height="24"/><text x="${f(at)}" y="3.4" class="aside">+${rest.length}</text></g>` : '');
+  const seenOf = (law) => law ? TOLD.get(law) || null : null, seenTall = (law) => { const told = seenOf(law); return told && told.sizes.length ? STUB + told.sizes.length * ROW + 2 : STUB; };
+  const partsSaid = (parts) => { const shown = parts.slice(0, parts.length > PARTS_SAID ? PARTS_SAID - 1 : PARTS_SAID), rest = parts.slice(shown.length).reduce((sum, [, runs]) => sum + runs, 0); return shown.length ? ` ${shown.map(([name, runs]) => `${name}: ${runs}`).join('. ')}${rest ? `. Others: ${rest}` : ''}.` : ''; };
+  function sizeHtml(size, columns, y, wide) {
+    const left = EDGE + 1, right = wide - left, base = y + 13, stripe = y + 18, counted = runsOf(size.runs || size.ended), aside = (x, more, text) => `<text x="${f(x)}" y="${f(base)}"${more} class="aside">${text}</text>`;
+    const more = size.ended > size.runs ? ` ${many(size.ended - size.runs)} more ended and were not looked at.` : '', rough = size.runs < ENOUGH ? ' These are few, so the shares are rough.' : '';
+    const [head, text] = size.runs ? [`${counted} of ${many(size.n)} dots`, `Read again each time a run of this law ends.${rough}${more} Runs that began as a square grid are left out.`] : [`${counted} of ${many(size.n)} dots ended`, 'What they ended as was not looked at by their links, so no shape stands here.'];
+    const own = Object.fromEntries(size.kinds.map((one) => [one[0], one])), least = size.kinds.map(([, runs]) => Math.max(0.008, runs / size.runs)), whole = least.reduce((sum, share) => sum + share, 0), room = right - left - 2 * Math.max(0, size.kinds.length - 1), width = Object.fromEntries(size.kinds.map(([name], at) => [name, room * least[at] / whole])); let from = left;
+    const cells = columns.map(([name, x]) => {
+      if (!own[name]) return size.runs ? aside(x, ' text-anchor="middle"', '0%') : '';
+      const [, runs, parts] = own[name], [colour, called, means] = ENDS[name], share = shareOf(runs, size.runs), at = from; from += width[name] + 2;
+      return `<g data-badge-end="${esc(name)}:${runs}"${tip(`${called}: ${share}`, `${means} ${many(runs)} of ${many(size.runs)} runs of ${many(size.n)} dots ended like this.${partsSaid(parts)}`)}><rect class="hit" x="${f(x - 15)}" y="${f(y + 1)}" width="30" height="16"/><text x="${f(x)}" y="${f(base)}" text-anchor="middle" class="weight">${share}</text><rect x="${f(at)}" y="${f(stripe)}" width="${f(width[name])}" height="${STRIPE}" fill="${colour}"/></g>`;
+    }).join('');
+    return `<g data-badge-size="${size.n}:${size.runs}"${tip(head, text)}><rect class="hit" x="${f(left - 4)}" y="${f(y)}" width="${f(right - left + 8)}" height="${ROW - 1}"/><text x="${f(left)}" y="${f(base)}" class="weight">N=${many(size.n)}</text>${aside(right, ' text-anchor="end"', counted)}${size.runs ? '' : `${aside((left + right) / 2, ' text-anchor="middle"', 'not looked at')}<path d="M${f(left)} ${f(stripe + STRIPE / 2)}H${f(right)}" class="unknown"/>`}</g>${cells}`;
   }
   function seenHtml(law, wide, day = '') {
-    const told = law ? TOLD.get(law) || null : null, number = classOf(law), named = law ? `C${number}` : '', from = EDGE + 1 + (named ? 13 + named.length * 7.5 : 0), [words, head, text] = restsOn(told);
-    const ends = told && told.ends ? told.ends.kinds : [], shapes = ends.length > KINDS_SHOWN ? ends.slice(0, KINDS_SHOWN - 1) : ends, till = from + (shapes.length ? shapes.reduce((sum, [, runs]) => sum + 29 + shareOf(runs, told.ends.runs).length * LETTER, ends.length > shapes.length ? 18 : 0) : 26), split = words.includes(', ') && till + words.length * LETTER + EDGE > wide, right = wide - EDGE - 1;
-    const said = !words ? '' : `<g data-badge-rests${tip(head, text)}><rect class="hit" x="${f(right - (split ? 11 : words.length) * LETTER - 3)}" y="3" width="${f((split ? 11 : words.length) * LETTER + 6)}" height="24"/>${(split ? words.split(', ') : [words]).map((line, at, all) => `<text x="${f(right)}" y="${f(STUB / 2 + 3.4 + (all.length > 1 ? at ? 5.6 : -5.6 : 0))}" text-anchor="end" class="aside">${esc(line)}</text>`).join('')}</g>`;
-    return `${named ? `<g data-badge-class="${number}"${number ? tip(`Class C${number}`, 'Laws whose runs end alike share a class. It can change as more of them end.') : tip('C0: no class yet', 'A law has a class once a run from each of its eight starts was read.')}><rect class="hit" x="${EDGE - 3}" y="3" width="${f(named.length * 7.5 + 8)}" height="24"/><text x="${EDGE + 1}" y="${f(STUB / 2 + 4.4)}" class="class">${named}</text></g>` : ''}<g transform="translate(0 ${f(STUB / 2)})">${shapesHtml(told, from)}</g>${said}${day ? `<text x="${f(right)}" y="${f(STUB + 6)}" text-anchor="end" class="aside">as seen on ${esc(day)}</text>` : ''}`;
+    const told = seenOf(law), sizes = told ? told.sizes : [], number = classOf(law), named = law ? `C${number}` : '', left = EDGE + 1, right = wide - left, [words, head, text] = restsOn(told);
+    const from = left + Math.max(named.length * 7.5, ...sizes.map((size) => `N=${many(size.n)}`.length * LETTER)) + 8, till = right - Math.max(0, ...sizes.map((size) => runsOf(size.runs || size.ended).length * LETTER)) - 8, kinds = SHAPES_IN_ORDER.filter((name) => sizes.some((size) => size.kinds.some(([kind]) => kind === name))), step = Math.min(COLUMN, (till - from) / Math.max(1, kinds.length)), columns = kinds.map((name, at) => [name, (from + till) / 2 + (at + 0.5 - kinds.length / 2) * step]);
+    const signs = columns.map(([name, x]) => `<g data-badge-kind="${esc(name)}"${tip(ENDS[name][1], ENDS[name][2])} transform="translate(${f(x)} ${f(STUB / 2 + 1)})"><rect class="hit" x="-13" y="-12" width="26" height="24"/><g style="--own:${ENDS[name][0]}" class="glyph">${SHAPES[name]()}</g></g>`).join('');
+    const open = sizes.length ? '' : `<g${tip('What it becomes: not known yet', 'No run of this law has said what it ended as.')} transform="translate(${f(left + (named ? 13 + named.length * 7.5 : 0))} ${f(STUB / 2)})"><rect class="hit" x="-2" y="-12" width="26" height="24"/><circle cx="11" cy="0" r="8.4" class="unknown"/></g>`;
+    const said = sizes.length || !words ? '' : `<g data-badge-rests${tip(head, text)}><rect class="hit" x="${f(right - words.length * LETTER - 3)}" y="3" width="${f(words.length * LETTER + 6)}" height="24"/><text x="${f(right)}" y="${f(STUB / 2 + 3.4)}" text-anchor="end" class="aside">${esc(words)}</text></g>`;
+    return `${named ? `<g data-badge-class="${number}"${number ? tip(`Class C${number}`, 'Laws whose runs end alike share a class. It can change as more of them end.') : tip('C0: no class yet', 'A law has a class once a run from each of its eight starts was read.')}><rect class="hit" x="${EDGE - 3}" y="3" width="${f(named.length * 7.5 + 8)}" height="24"/><text x="${left}" y="${f(STUB / 2 + 4.4)}" class="class">${named}</text></g>` : ''}${signs}${open}${sizes.map((size, at) => sizeHtml(size, columns, STUB + at * ROW, wide)).join('')}${said}${day ? `<text x="${f(right)}" y="${f(seenTall(law) + 6)}" text-anchor="end" class="aside">as seen on ${esc(day)}</text>` : ''}`;
   }
   function seenWords(law) {
-    const told = law ? TOLD.get(law) || null : null, [words] = restsOn(told), number = classOf(law);
-    return `what was seen of it: ${law ? `${number ? `class C${number}` : 'no class yet'}` : 'nothing yet'}${told && told.ends ? `; ${told.ends.kinds.map(([name, runs]) => `${(ENDS[name] || [0, name])[1]} ${shareOf(runs, told.ends.runs)}`).join(', ')}` : ''}${words ? `; ${words}` : ''}`;
+    const told = seenOf(law), [words] = restsOn(told), number = classOf(law), sizes = told ? told.sizes : [];
+    return `what was seen of it: ${law ? `${number ? `class C${number}` : 'no class yet'}` : 'nothing yet'}${sizes.map((size) => `; at ${many(size.n)} nodes ${runsOf(size.runs || size.ended)}${size.runs ? `: ${size.kinds.map(([name, runs]) => `${ENDS[name][1]} ${shareOf(runs, size.runs)}`).join(', ')}` : ', not looked at'}`).join('')}${!sizes.length && words ? `; ${words}` : ''}`;
   }
 
   const ICONS = { custom: '<path d="M-1.5 -7.6H1.5L2 -5.6L3.8 -4.8L5.6 -5.9L7.2 -3.2L5.7 -1.9V0.1L7.2 1.4L5.6 4.1L3.8 3L2 3.8L1.5 5.8H-1.5L-2 3.8L-3.8 3L-5.6 4.1L-7.2 1.4L-5.7 0.1V-1.9L-7.2 -3.2L-5.6 -5.9L-3.8 -4.8L-2 -5.6Z"/><circle cy="-0.9" r="2.3"/>', json: '<path d="M-3.4 -6.5C-6 -6.5 -4.6 -1.6 -7.4 -1C-4.6 -0.4 -6 4.5 -3.4 4.5M3.4 -6.5C6 -6.5 4.6 -1.6 7.4 -1C4.6 -0.4 6 4.5 3.4 4.5M0 -5V2.4M-2.4 0.2L0 2.6L2.4 0.2"/>', picture: '<path d="M-7 -6.5H7V4.5H-7ZM-7 2L-3 -2L0 1L3 -1.6L7 2.2"/><circle cx="3.4" cy="-3.8" r="1"/>' };
@@ -207,13 +217,14 @@
   }
   function cardHtml(made, id, edit = null) {
     const seen = edit && edit.stale ? '' : id;
-    return `<span class="law-badge${edit ? ' edit' : ''}" data-badge="${VERSION}"${id ? ` data-badge-law="${id}"` : ''}>${made.html}<svg class="law-seen" viewBox="0 0 ${f(made.wide)} ${STUB}" data-badge-seen="${seen}" role="group" aria-label="${esc(seenWords(seen))}">${seenHtml(seen, made.wide)}</svg></span>`;
+    return `<span class="law-badge${edit ? ' edit' : ''}" data-badge="${VERSION}"${id ? ` data-badge-law="${id}"` : ''}>${made.html}<svg class="law-seen" viewBox="0 0 ${f(made.wide)} ${seenTall(seen)}" data-badge-seen="${seen}" role="group" aria-label="${esc(seenWords(seen))}">${seenHtml(seen, made.wide)}</svg></span>`;
   }
   const SEEN = '.law-badge [data-badge-seen]', wideOf = (part) => +part.getAttribute('viewBox').split(' ')[2];
-  function again(part) { const law = part.getAttribute('data-badge-seen'); part.setAttribute('aria-label', seenWords(law)); part.innerHTML = seenHtml(law, wideOf(part)); }
+  function again(part) { const law = part.getAttribute('data-badge-seen'); const wide = wideOf(part); part.setAttribute('aria-label', seenWords(law)); part.setAttribute('viewBox', `0 0 ${f(wide)} ${seenTall(law)}`); part.innerHTML = seenHtml(law, wide); }
   function toldOf(answer) {
-    const ran = (answer && answer.ran) || null, sizes = Object.entries((ran && ran.ended) || {}).map(([n, runs]) => ({ n: +n, runs: +runs })).filter((one) => one.runs > 0).sort((a, b) => b.n - a.n), ends = endsOf(answer && answer.surfaces);
-    return ends || ran ? { ends, ended: sizes.find((one) => one.runs >= ENOUGH) || sizes.sort((a, b) => b.runs - a.runs || b.n - a.n)[0] || null, grid: ran ? +ran.from_the_grid || 0 : 0, begun: !!(ran && +ran.under_way) } : null;
+    const ran = (answer && answer.ran) || null, ended = Object.entries((ran && ran.ended) || {}).map(([n, runs]) => [+n, +runs]).filter(([, runs]) => runs > 0), all = new Map(ended), read = endsOf(answer && answer.surfaces), known = new Set(read.map((size) => size.n));
+    const sizes = [...read.map((size) => ({ ...size, ended: Math.max(size.runs, all.get(size.n) || 0) })), ...ended.filter(([n]) => !known.has(n)).map(([n, runs]) => ({ n, runs: 0, ended: runs, kinds: [] }))].sort((a, b) => b.n - a.n);
+    return ran || sizes.length ? { sizes, grid: ran ? +ran.from_the_grid || 0 : 0, begun: !!(ran && +ran.under_way) } : null;
   }
   function know(law, answer) { const found = toldOf(answer); if (law && found) keep(TOLD, law, found); return !!(law && found); }
   function tellAll(answers) {
@@ -244,8 +255,8 @@
   const today = () => new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   const frame = (x, y, w, h, top, foot) => `M${f(x + top)} ${f(y)}H${f(x + w - top)}Q${f(x + w)} ${f(y)} ${f(x + w)} ${f(y + top)}V${f(y + h - foot)}Q${f(x + w)} ${f(y + h)} ${f(x + w - foot)} ${f(y + h)}H${f(x + foot)}Q${f(x)} ${f(y + h)} ${f(x)} ${f(y + h - foot)}V${f(y + top)}Q${f(x)} ${f(y)} ${f(x + top)} ${f(y)}Z`;
   function drawing(badge, seen = false, day = today()) {
-    const is = badge.querySelector('.law-is'), stub = badge.querySelector('.law-seen'), [, , wide, tall] = is.getAttribute('viewBox').split(' ').map(Number), colour = (of, name) => ink(getComputedStyle(of).getPropertyValue(name))[0], low = tall + GAP, high = seen ? low + STUB + DAY : tall, corner = 8, law = frame(0, 0, wide, tall, corner, seen ? 0 : corner);
-    let lower = ''; if (seen) { const dated = stub.cloneNode(false); dated.removeAttribute('data-badge-seen'); dated.innerHTML = seenHtml(stub.getAttribute('data-badge-seen'), wide, day); badge.append(dated); const drawn = copied(dated); dated.remove(); lower = `<path d="${frame(0, low, wide, STUB + DAY, 0, corner)}" fill="${colour(stub, 'background-color')}"/><path d="M0 ${f(low)}V${f(high - corner)}Q0 ${f(high)} ${f(corner)} ${f(high)}H${f(wide - corner)}Q${f(wide)} ${f(high)} ${f(wide)} ${f(high - corner)}V${f(low)}" fill="none" stroke="${colour(stub, 'border-bottom-color')}" stroke-width="1"/><path d="M0 ${f(low)}H${f(wide)}" stroke="${colour(stub, 'border-top-color')}" stroke-width="1.6" stroke-dasharray="5 3"/><g transform="translate(0 ${f(low)})">${drawn}</g>`; }
+    const is = badge.querySelector('.law-is'), stub = badge.querySelector('.law-seen'), [, , wide, tall] = is.getAttribute('viewBox').split(' ').map(Number), colour = (of, name) => ink(getComputedStyle(of).getPropertyValue(name))[0], low = tall + GAP, under = seenTall(stub.getAttribute('data-badge-seen')) + DAY, high = seen ? low + under : tall, corner = 8, law = frame(0, 0, wide, tall, corner, seen ? 0 : corner);
+    let lower = ''; if (seen) { const dated = stub.cloneNode(false); dated.removeAttribute('data-badge-seen'); dated.innerHTML = seenHtml(stub.getAttribute('data-badge-seen'), wide, day); badge.append(dated); const drawn = copied(dated); dated.remove(); lower = `<path d="${frame(0, low, wide, under, 0, corner)}" fill="${colour(stub, 'background-color')}"/><path d="M0 ${f(low)}V${f(high - corner)}Q0 ${f(high)} ${f(corner)} ${f(high)}H${f(wide - corner)}Q${f(wide)} ${f(high)} ${f(wide)} ${f(high - corner)}V${f(low)}" fill="none" stroke="${colour(stub, 'border-bottom-color')}" stroke-width="1"/><path d="M0 ${f(low)}H${f(wide)}" stroke="${colour(stub, 'border-top-color')}" stroke-width="1.6" stroke-dasharray="5 3"/><g transform="translate(0 ${f(low)})">${drawn}</g>`; }
     const text = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 ${f(wide + 2)} ${f(high + 2)}" width="${f(wide + 2)}" height="${f(high + 2)}"><title>${esc(is.getAttribute('aria-label'))}</title><clipPath id="law"><path d="${law}"/></clipPath><path d="${frame(0, 0, wide, high, corner, corner)}" fill="${colour(is, 'background-color')}"/><g clip-path="url(#law)">${copied(is)}</g><path d="${law}" fill="none" stroke="${colour(is, 'border-top-color')}" stroke-width="1"/>${lower}</svg>`;
     return { text, wide: wide + 2, tall: high + 2 };
   }

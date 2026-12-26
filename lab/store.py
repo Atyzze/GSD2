@@ -14,7 +14,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS laws (id TEXT PRIMARY KEY, at INTEGER, law TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS batches (id INTEGER PRIMARY KEY, made REAL, asked TEXT NOT NULL, note TEXT);
 CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, batch INTEGER NOT NULL, law TEXT NOT NULL, n INTEGER NOT NULL, seed INTEGER NOT NULL, start TEXT NOT NULL, engine TEXT NOT NULL,
-  sweeps INTEGER NOT NULL, seconds REAL NOT NULL, until TEXT NOT NULL, place INTEGER NOT NULL, turns INTEGER NOT NULL DEFAULT 0, first REAL NOT NULL DEFAULT 0, near INTEGER NOT NULL DEFAULT 0, rests INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, goes TEXT, began REAL, ended REAL, error TEXT, result TEXT, curve TEXT, edges BLOB);
+  sweeps INTEGER NOT NULL, seconds REAL NOT NULL, until TEXT NOT NULL, place INTEGER NOT NULL, turns INTEGER NOT NULL DEFAULT 0, first REAL NOT NULL DEFAULT 0, near INTEGER NOT NULL DEFAULT 0, rests INTEGER NOT NULL DEFAULT 0, had REAL NOT NULL DEFAULT 0, status TEXT NOT NULL, goes TEXT, began REAL, ended REAL, error TEXT, result TEXT, curve TEXT, edges BLOB);
 CREATE INDEX IF NOT EXISTS runs_by_cell ON runs (law, n, engine, start);
 CREATE TABLE IF NOT EXISTS kept (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
@@ -47,6 +47,9 @@ class Store:
                 self.db.execute("ALTER TABLE runs ADD COLUMN near INTEGER NOT NULL DEFAULT 0")
                 self.db.execute("ALTER TABLE runs ADD COLUMN rests INTEGER NOT NULL DEFAULT 0")
                 self.db.execute("UPDATE runs SET near=1, rests=1 WHERE status IN ('queued', 'running') AND json_extract(goes, '$.above')<=1e-9")
+            if "had" not in {row[1] for row in self.db.execute("PRAGMA table_info(runs)")}:  # until build 12 only the processor time was kept, which is nearly the same where every worker has a core
+                self.db.execute("ALTER TABLE runs ADD COLUMN had REAL NOT NULL DEFAULT 0")
+                self.db.execute("UPDATE runs SET had=COALESCE(json_extract(goes, '$.cpu'), 0) WHERE goes IS NOT NULL")
             self.db.execute("CREATE INDEX IF NOT EXISTS runs_in_line ON runs (status, first DESC, near DESC, turns, batch DESC, place, id)")
             self.db.execute("UPDATE runs SET status='queued', began=NULL WHERE status='running'")
             self.db.commit()
