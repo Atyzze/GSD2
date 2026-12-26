@@ -53,13 +53,13 @@ class Watching:
         above = (one["goes"] or {}).get("above")
         return above is not None and above <= 1e-9
 
-    def _make_room(self, count: int, turn: float) -> None:
-        """Saves as many running runs as those that go first need, the ones nearest the end of their turn before others, and those at the lowest energy last."""
+    def _make_room(self, count: int) -> None:
+        """Saves as many running runs as those that go first need, the ones longest in their slot before others, and those at the lowest energy last."""
         busy = [one for one in self.workers.values() if one["run"] is not None]
         idle = sum(one["ready"] and one["run"] is None for one in self.workers.values())
         coming = sum(one["run"] in self.stopping for one in busy)
         others = [one for one in busy if one["run"] not in self.stopping and not one["job"]["first"]]
-        others.sort(key=lambda one: (self._there(one), -(time.time() - one["began"]) / (turn * 2 ** one["job"]["turns"])))
+        others.sort(key=lambda one: (self._there(one), one["began"]))
         for one in others[:max(0, count - idle - coming)]:
             self._stop_run(one["run"], "queued")
 

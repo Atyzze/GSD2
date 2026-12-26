@@ -31,6 +31,7 @@ The Rust engine is the only one that needs a step of its own: `tools/build_rust.
 - **Films.** Every run is filmed from the empty graph on: 24 frames for each tenfold of sweeps (12 above 1,024 nodes), each the exact graph at that moment. Filming changes no move. On the page a film plays to the last graph. There no link changes any more, but the drawing goes on until the shape has relaxed; it rests four seconds and plays again, while it keeps turning. A run that you watch live ends the same way: its last graph stays and relaxes before the film begins. Drag to turn it yourself, scroll to come nearer, press or drag on the line under it to go to a moment.
 - **Where nodes sit is only drawing.** Links pull and nodes push, and as the last graph fills in, each node is drawn to its place in it, so the shape opens instead of ending in a tangle. Which links exist at each moment is the run.
 - **Run this seed first.** It gets a core at once, takes no turns and gives way to nobody until it ends. The run it displaces is saved and goes on later. While the queue is paused, only seeds put first run. "Live" shows its graph as it is now, about three times a second.
+- **Slots.** Under *Running now* on the Run page, the bar under a run fills up in its slot of one minute, so you see which runs have just come in, how long each has been there and which are about to leave. A run put first has a striped bar: it keeps its slot until it ends.
 - **Two rooms.** *At the lowest energy* holds seeds that ended with an energy equal to the lower bound of the law, so no graph can go lower. *Still on their way* holds the rest, with what each looks like so far. A run ends on the move that gets it there. Both show one seed of each type first, then a second of each, as many as fit.
 
 ### What a seed "looks like so far"
@@ -120,7 +121,7 @@ Until build 9 there was a fifth: degree 4 at β 4 for every size, GSD's `a283415
 2. There is no sweep limit. **A run ends on the very move that reaches the lowest energy any graph can have under its law**, and that graph is the one that is read and named. The lab sees every accepted move, between GSD and its engines (`Floor` in `lab/film.py`), without changing GSD's code. What the shape would do if the run went on is not computed. "By GSD's own rule" on the Run page brings back GSD's way, which rests there a while, and "Set limits" adds a limit in sweeps or seconds. The one ceiling left is the engines' own move counter, 2^52 moves (7e13 sweeps at N=64).
 3. GSD's four dimension probes, its sheet reader and its curvature probe read the last graph.
 
-Runs take turns, so that one slow run never blocks the rest: half a minute each, then a minute, then two, and so on. One that stands at the lowest energy gets three times as long, and the next free core if it had to stop there. A run always goes on from the move it was saved at. Among runs that had as many turns, the ones you asked for last go first.
+Runs take turns, so that one slow run never blocks the rest: each gets a slot of one minute on a core. When it is over, the run is saved and the next in line takes its place; if no other run is due, it goes straight into its next slot. One that stands at the lowest energy gets three minutes, and the next free core if it had to stop there. A run always goes on from the move it was saved at. Among runs that had as many turns, the ones you asked for last go first.
 
 These things are the lab's own, not GSD's: when a run ends, the turns, the films, the reading of unfinished graphs, fewer recorded points at large N (they change no move), and `lab/cubes.py`, which counts cubes and names flat 3D space for the degree-6 law. The files in `gsd/` are not changed; `lab/runner.py` holds all of it.
 
@@ -138,6 +139,7 @@ python3 tools/vendor_gsd.py --card ~/path/to/GSD   # the law card alone
 python3 tools/check_vendored.py                    # are gsd/ and web/card/ still what was copied?
 uv run python tools/check_custom.py                # are custom laws GSD's own, and run at the temperature of their size?
 uv run python tools/check_draws.py                 # are the engines under the Optimizations page exact?
+uv run python tools/check_slots.py                 # does every run get its slots of one minute, in turn? (made-up runs on a made-up clock)
 uv run python tools/check_runs.py                  # does a run on the Compare page, its film and its end hold, change by change? (some three minutes)
 ```
 

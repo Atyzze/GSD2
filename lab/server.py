@@ -26,7 +26,8 @@ SEEDS_AT_MOST, RUNS_AT_MOST = 10_000, 200_000
 SEEDS_A_ROUND = 10
 SEEDS_AT_FIRST = 100  # of every law at every size, asked for by itself in a new folder
 NOT_THERE = {"above the floor", "closed ladders", "ladders and cubes"}
-TURN = 30.0  # seconds of a run's first turn; each later one is twice the one before
+SLOT = 60.0
+SLOTS_AT_THE_LOWEST = 3
 
 
 def processor() -> str:
@@ -322,7 +323,7 @@ class Lab(Watching):
             return
         [ahead] = self.store.ask("SELECT COUNT(*) AS count FROM runs WHERE status='queued' AND first>0")
         if ahead["count"]:
-            self._make_room(ahead["count"], TURN)
+            self._make_room(ahead["count"])
         if self.paused and not ahead["count"]:
             return
         if not self.paused:
@@ -341,16 +342,25 @@ class Lab(Watching):
             one["pipe"].send(dict(row, law=laws.at_size(self.law(row["law"]), int(row["n"])), stop_file=str(self.stop_file(row["id"])), watched=str(self.watch_file(row["id"])), now=str(self.now_file(row["id"]))))
 
     def _take_turns(self) -> None:
-        """A run may need hours. While others wait that have had no more turns than it has now had, it gives way when its turn is over, and goes on from the same move in its next one, which is twice as long.
+        """A run may need hours. While others wait that have had no more turns than it has now had, it gives way when its slot is over, and goes on from the same move in its next one. Else it goes straight into its next slot.
         One that stands at the lowest energy just then has little left to do, and gets three times as long before it has to go."""
-        def over(one: dict) -> bool:
-            return time.time() - one["began"] > TURN * 2 ** one["job"]["turns"] * (3 if self._there(one) else 1)
-        due = [one for one in self.workers.values() if one["run"] is not None and one["run"] not in self.stopping and not one["job"]["first"] and over(one)]
+        due = [one for one in self.workers.values() if one["run"] is not None and one["run"] not in self.stopping and not one["job"]["first"] and time.time() - one["began"] > self._slot(one)]
         if due:
             [least] = self.store.ask("SELECT MIN(turns) AS turns, COUNT(*) AS count FROM runs WHERE status='queued'")
-            for one in due[:least["count"]]:
-                if least["turns"] <= one["job"]["turns"] + 1:
+            for at, one in enumerate(sorted(due, key=lambda one: -one["job"]["turns"])):
+                if at < least["count"] and least["turns"] <= one["job"]["turns"] + 1:
                     self._stop_run(one["run"], "turn")
+                else:
+                    self._stay(one, least["count"] > 0)
+
+    def _slot(self, one: dict) -> float | None:
+        return None if one["job"]["first"] else SLOT * (SLOTS_AT_THE_LOWEST if self._there(one) else 1)
+
+    def _stay(self, one: dict, others_wait: bool) -> None:
+        one["began"] = time.time()
+        if others_wait:
+            one["job"]["turns"] += 1
+            self.store.do("UPDATE runs SET turns=? WHERE id=?", one["job"]["turns"], one["run"])
 
     # ---- the engine race, alone on the machine
 
@@ -427,7 +437,7 @@ class Lab(Watching):
             for number, one in sorted(self.workers.items()):
                 if one["run"] is not None:
                     running.append({"worker": number, **{key: one["job"][key] for key in ("id", "law", "n", "seed", "start", "engine", "sweeps", "seconds", "until", "turns", "first")}, "elapsed": round(time.time() - one["began"], 1),
-                                    "stopping": one["run"] in self.stopping, "goes": one["goes"]})
+                                    "slot": self._slot(one), "stopping": one["run"] in self.stopping, "goes": one["goes"]})
             live, race = sum(one["ready"] for one in self.workers.values()), None
             if self.racing is not None or self.race_wanted is not None:
                 race = {"waiting": self.racing is None, "rows": len(self.racing["rows"]) if self.racing else 0, "asked": self.racing["asked"] if self.racing else None, "at_most": self.racing["at_most"] if self.racing else None, "elapsed": round(time.time() - self.racing["began"], 1) if self.racing else 0}
