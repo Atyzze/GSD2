@@ -347,8 +347,8 @@ class Lab(Watching):
             [row] = found
             self.store.do("UPDATE runs SET status='running', began=? WHERE id=?", time.time(), row["id"])
             had, before = row.pop("had"), row.pop("goes")  # as it was when it was set aside, until its worker has more to tell
-            goes = json.loads(before) if before and worker.state_file(self.data, row["id"]).is_file() else None
-            one.update(run=row["id"], goes=goes, began=time.time(), since=time.time(), had=had if goes else 0.0, job=row)
+            goes_on = worker.state_file(self.data, row["id"]).is_file()  # else it begins anew
+            one.update(run=row["id"], goes=json.loads(before) if before and goes_on else None, began=time.time(), since=time.time(), had=had if goes_on else 0.0, job=row)
             one["pipe"].send(dict(row, law=laws.at_size(self.law(row["law"]), int(row["n"])), stop_file=str(self.stop_file(row["id"])), watched=str(self.watch_file(row["id"])), now=str(self.now_file(row["id"]))))
 
     def _take_turns(self) -> None:
