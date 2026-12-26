@@ -1,5 +1,6 @@
 # what the lab makes on this machine
 /data/
+/.admin-passphrase
 /gsd/var/
 /gsd/engines/engine_rs/target/
 .venv/

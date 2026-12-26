@@ -23,6 +23,8 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import BUILD, DATA, GSD, NAME, ROOT, bench, laws, leaning, worker
 from . import runner as run_path
+from .door import HEADER as DOOR_HEADER, Door, Shut
+from .shared import Answer, Shared
 from .study import Study
 from .store import OPEN, Store, unpacked
 from .watching import Watching
@@ -84,7 +86,7 @@ class Lab(Watching):
         marks = ", ".join("?" for _law in laws.RETIRED)
         self.store.do(f"UPDATE runs SET status='cancelled' WHERE status='queued' AND law IN ({marks})", *laws.RETIRED)  # what still waits of a law that has gone waits no longer; what has ended stays, and is in the CSV
         self.engines = run_path.engines_here()
-        self.identity = {"build": int((GSD / "BUILD_NUMBER").read_text().strip()), "lab": BUILD}
+        self.identity = {"build": int((GSD / "BUILD_NUMBER").read_text().strip()), "lab": BUILD, "began": round(time.time(), 3)}
         if self.store.get("begun") is None and not self.store.ask("SELECT id FROM batches LIMIT 1"):  # a new folder: nothing in it, and degree 4 to compute
             self.ask_for({"laws": [law["id"] for law in laws.BUILT_IN if law.get("at_first")], "sizes": laws.RUNGS, "first_seed": 0, "seeds": SEEDS_AT_FIRST})
             self.store.put("begun", time.time())
@@ -484,6 +486,13 @@ class Lab(Watching):
                 self._end_race("stopped by hand")
         return {"stopped": True}
 
+    def race_told(self, law: str) -> dict:
+        """The last race under a law, with what the one under way has found so far."""
+        live, held = list(self.racing["rows"]) if self.racing else [], self.store.get("race_lowest") or {"rows": []}
+        again = {(row["law"], row["n"]) for row in live}
+        rows = [row for row in held["rows"] if (row["law"], row["n"]) not in again] + live
+        return dict(held, laws=sorted({row["law"] for row in rows}), rows=[row for row in rows if row["law"] == law])
+
     # ---- what the page asks
 
     def state(self) -> dict:
@@ -630,6 +639,7 @@ class Lab(Watching):
         if live:
             row["goes"] = json.dumps(live)
         words = leaning.read(row["n"], unpacked(edges), self.law(row["law"]))["words"] if edges is not None else None
+        row["error"] = (row["error"] or "").split("\n")[0] or None  # the rest names files of this machine; the Run page tells it to who signs in
         return dict(row, words=words, result=json.loads(row["result"]) if row["result"] else None, goes=json.loads(row["goes"]) if row["goes"] else None, curve=json.loads(row["curve"]) if row["curve"] else None)
 
     def table(self) -> str:
@@ -672,93 +682,170 @@ class Lab(Watching):
 
 class Answers(BaseHTTPRequestHandler):
     lab: Lab
+    door: Door
+    shared: Shared
     hosts: set[str]
+    base = ""  # the path the page stands under, where a proxy passes it on
+    timeout = 60  # seconds that a connection may say nothing
     protocol_version = "HTTP/1.1"
-    TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
+    TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
+    JSON = "application/json; charset=utf-8"
+    GUARDS = {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
+              "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}
+    FOR_ADMIN = {"/api/failed", "/api/line"}
 
     def log_message(self, *_given) -> None:
         pass
 
-    def _say(self, code: int, body: bytes, kind: str = "application/json; charset=utf-8", **more) -> None:
+    def _head(self, code: int, kind: str, size: int, more: dict) -> None:
         self.send_response(code)
-        self.send_header("Content-Type", kind)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        for name, value in more.items():
-            self.send_header(name.replace("_", "-"), value)
+        if code != 304:
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(size))
+        for name, value in {**self.GUARDS, **more}.items():
+            self.send_header(name, value)
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.end_headers()
-        self.wfile.write(body)
 
     def _json(self, found, code: int = 200) -> None:
-        self._say(code, json.dumps(found, separators=(",", ":")).encode("utf-8"))
+        body = json.dumps(found, separators=(",", ":")).encode("utf-8")
+        self._head(code, self.JSON, len(body), {"Cache-Control": "no-store"})
+        self.wfile.write(body)
 
-    def _allowed(self) -> bool:
+    def _hand_out(self, answer: Answer) -> None:
+        more = {"Cache-Control": "no-cache", "ETag": answer.tag, "Vary": "Accept-Encoding", **answer.more}
+        if answer.tag in (self.headers.get("If-None-Match") or ""):
+            return self._head(304, answer.kind, 0, more)
+        pressed = answer.pressed if "gzip" in (self.headers.get("Accept-Encoding") or "") else None
+        body = pressed or answer.body
+        self._head(200, answer.kind, len(body), {**more, **({"Content-Encoding": "gzip"} if pressed else {})})
+        self.wfile.write(body)
+
+    def _fit(self) -> bool:
+        """Is it for this lab, and is its end known? What is left unread of a request would be taken for the next one, which behind a proxy may be another visitor's."""
+        size = self.headers.get("Content-Length") or "0"
+        if self.headers.get("Transfer-Encoding") or not size.isdecimal() or self.command == "GET" and int(size):
+            self.close_connection = True
+            self._json({"error": "send a body with its length, and only where one belongs"}, 400)
+            return False
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
         if host in self.hosts:
             return True
-        self._json({"error": f"this lab answers to {', '.join(sorted(self.hosts))}, not to {host}: start it with --allow-host {host}"}, 403)
+        self.close_connection = True
+        self._json({"error": f"this lab does not answer to {host}: start it with --allow-host {host}"}, 403)
         return False
 
-    def do_GET(self) -> None:
-        if not self._allowed():
-            return
+    def _admin(self) -> bool:
+        return self.door.knows(self.headers.get(DOOR_HEADER))
+
+    def _refuse(self) -> None:
+        self.close_connection = True  # with whatever it brought
+        self._json({"error": "only who runs this lab can do that: sign in first"}, 403)
+
+    def _asked(self) -> tuple[str, dict]:
         url = urlsplit(self.path)
-        given = {key: value[0] for key, value in parse_qs(url.query).items()}
+        path = url.path[len(self.base):] or "/" if self.base and (url.path + "/").startswith(self.base + "/") else url.path
+        return path, {key: value[0] for key, value in parse_qs(url.query).items()}
+
+    def _read(self, path: str, given: dict) -> tuple | None:
+        """(how many seconds the answer stands, what tells it from others, what makes it). Only what there is can be asked for, so that no one fills the room with nothing."""
         lab = self.lab
+
+        def told(make):
+            return lambda: (json.dumps(make(), separators=(",", ":")).encode("utf-8"), self.JSON)
+
+        def one_of(name: str, usual: str, all_of) -> str:
+            value = given.get(name, usual)
+            if value not in all_of:
+                raise ValueError(f"no {name} is named {value}")
+            return value
+
+        if path == "/api/state":
+            return 1.0, (), told(lab.state)
+        if path == "/api/study":
+            return 2.0, (), told(lab.study.told_now)
+        if path == "/api/export.csv":
+            return 30.0, (), lambda: (lab.table().encode("utf-8"), "text/csv; charset=utf-8", {"Content-Disposition": f'attachment; filename="{NAME}_runs.csv"'})
+        if path in ("/api/summary", "/api/curves", "/api/forecast"):
+            engine, start = one_of("engine", "auto", {one["id"] for one in lab.engines}), one_of("start", "empty", run_path.STARTS)
+            if path == "/api/summary":
+                return 3.0, (engine, start), told(lambda: lab.summary(engine, start))
+            law, n = lab.law(given["law"])["id"], int(given["n"])
+            return (5.0, (law, n, engine, start), told(lambda: lab.curves(law, n, engine, start))) if path == "/api/curves" else (20.0, (law, n, engine, start), told(lambda: lab.forecast(law, n, engine, start)))
+        if path in ("/api/run", "/api/live", "/api/film"):
+            run = int(given["id"])
+            if path == "/api/film":
+                def film():
+                    body, facts = lab.film(run, 0)
+                    return body, "application/octet-stream", {f"X-{name}": str(value) for name, value in facts.items()}
+                return 1.0, (run,), film
+            return (1.0, (run,), told(lambda: lab.run(run))) if path == "/api/run" else (0.3, (run,), told(lambda: lab.live(run)))
+        if path == "/api/study/ways":
+            n = int(given["n"])
+            return 10.0, (n,), told(lambda: {"ways": lab.study.ways_down(n)})
+        if path == "/api/race":
+            law = lab.law(given["law"])["id"] if given.get("law") else ""
+            return 1.0, (law,), told(lambda: lab.race_told(law))
+        return None
+
+    def do_GET(self) -> None:
+        if not self._fit():
+            return
+        path, given = self._asked()
+        if path == "/api/access":
+            return self._json({"admin": self._admin(), "passphrase": bool(self.door.passphrase()[0])})
+        if path in self.FOR_ADMIN and not self._admin():
+            return self._refuse()
         try:
-            if url.path == "/api/state":
-                return self._json(lab.state())
-            if url.path == "/api/summary":
-                return self._json(lab.summary(given.get("engine", "auto"), given.get("start", "empty")))
-            if url.path == "/api/curves":
-                return self._json(lab.curves(given["law"], int(given["n"]), given.get("engine", "auto"), given.get("start", "empty")))
-            if url.path == "/api/run":
-                return self._json(lab.run(int(given["id"])))
-            if url.path == "/api/forecast":
-                return self._json(lab.forecast(given["law"], int(given["n"]), given.get("engine", "auto"), given.get("start", "empty")))
-            if url.path == "/api/line":
-                return self._json(lab.look_at_line(given))
-            if url.path == "/api/live":
-                return self._json(lab.live(int(given["id"])))
-            if url.path == "/api/film":
-                body, facts = lab.film(int(given["id"]), int(given.get("after", 0)))
-                return self._say(200, body, "application/octet-stream", **{f"X_{name}": str(value) for name, value in facts.items()})
-            if url.path == "/api/study":
-                return self._json(lab.study.told_now())
-            if url.path == "/api/study/ways":
-                return self._json({"ways": lab.study.ways_down(int(given["n"]))})
-            if url.path == "/api/race":
-                live, held = list(lab.racing["rows"]) if lab.racing else [], lab.store.get("race_lowest") or {"rows": []}
-                again = {(row["law"], row["n"]) for row in live}
-                rows = [row for row in held["rows"] if (row["law"], row["n"]) not in again] + live
-                return self._json(dict(held, laws=sorted({row["law"] for row in rows}), rows=[row for row in rows if row["law"] == given.get("law")]))
-            if url.path == "/api/race/length":
-                return self._json(lab.race_length(given))
-            if url.path == "/api/failed":
-                return self._json({"runs": lab.store.ask("SELECT id, law, n, seed, engine, error FROM runs WHERE status='failed' ORDER BY id DESC LIMIT 50")})
-            if url.path == "/api/export.csv":
-                return self._say(200, lab.table().encode("utf-8"), "text/csv; charset=utf-8", Content_Disposition='attachment; filename="' + NAME + '_runs.csv"')
+            if path == "/api/line":
+                return self._json(self.lab.look_at_line(given))
+            if path == "/api/failed":
+                return self._json({"runs": self.lab.store.ask("SELECT id, law, n, seed, engine, error FROM runs WHERE status='failed' ORDER BY id DESC LIMIT 50")})
+            if path == "/api/race/length":
+                return self._json(self.lab.race_length(given))
+            way = self._read(path, given)
+            if way:
+                lasts, which, make = way
+                return self._hand_out(self.shared.get((path, *which), lasts, make))
         except (KeyError, ValueError) as wrong:
             return self._json({"error": str(wrong)}, 400)
-        name = "index.html" if url.path == "/" else url.path.lstrip("/")
+        name = "index.html" if path == "/" else path.lstrip("/")
         file = (ROOT / "web" / name).resolve()
         if file.is_file() and file.is_relative_to((ROOT / "web").resolve()):
-            return self._say(200, file.read_bytes(), self.TYPES.get(file.suffix, "application/octet-stream"))
+            stamp = file.stat()
+            return self._hand_out(self.shared.get(("file", str(file), stamp.st_mtime_ns, stamp.st_size), 1e9, lambda: (file.read_bytes(), self.TYPES.get(file.suffix, "application/octet-stream"))))
         return self._json({"error": "not found"}, 404)
 
     def do_POST(self) -> None:
-        if not self._allowed():
+        if not self._fit():
             return
+        path, _given = self._asked()
+        entering, size = path == "/api/enter", int(self.headers.get("Content-Length") or 0)
+        if not entering and not self._admin():
+            return self._refuse()
+        if size > (4096 if entering else 1 << 20):
+            self.close_connection = True
+            return self._json({"error": "that is too long"}, 413)
+        body = self.rfile.read(size)
         if "application/json" not in (self.headers.get("Content-Type") or ""):
             return self._json({"error": "send JSON"}, 415)
         lab = self.lab
         try:
-            given = json.loads(self.rfile.read(min(1 << 20, int(self.headers.get("Content-Length") or 0))) or b"{}")
+            given = json.loads(body or b"{}")
+            if not isinstance(given, dict):
+                raise ValueError("send an object")
+            if entering:
+                return self._json(self.door.enter(given))
             ways = {"/api/start": lab.ask_for, "/api/stop": lab.stop, "/api/line": lab.line, "/api/delete": lab.delete, "/api/workers": lambda asked: lab.set_workers(asked["count"]), "/api/race": lab.ask_race, "/api/race/stop": lambda _asked: lab.stop_race(),
                     "/api/law": lab.add_law, "/api/law/look": lab.look_at_law, "/api/law/keep": lab.keep_law, "/api/first": lab.first, "/api/grow": lab.grow, "/api/study": lab.study.set, "/api/study/forget": lambda _asked: lab.study.forget(), "/api/law/drop": lambda asked: lab.drop_law(str(asked["id"])) or {"dropped": True}}
-            if self.path not in ways:
+            if path not in ways:
                 return self._json({"error": "not found"}, 404)
-            return self._json(ways[self.path](given))
+            found = ways[path](given)
+            self.shared.forget()
+            return self._json(found)
+        except Shut as shut:
+            return self._json({"error": str(shut)}, shut.code)
         except (KeyError, TypeError, ValueError) as wrong:
             return self._json({"error": str(wrong) or type(wrong).__name__}, 400)
 
@@ -780,20 +867,30 @@ def show(url: str) -> bool:
     return webbrowser.open(url)
 
 
-def serve(port: int, host: str, allowed: list[str], workers: int | None, data: Path = DATA, go: bool = False, browser: bool = True) -> None:
+def host_of(given: str) -> str:
+    """The name alone, also of a whole address: https://example.org/research is example.org."""
+    return (urlsplit(given if "//" in given else f"//{given}").hostname or "").lower()
+
+
+def serve(port: int, host: str, allowed: list[str], workers: int | None, data: Path = DATA, go: bool = False, browser: bool = True, base: str = "") -> None:
     try:
         server = ThreadingHTTPServer((host, port), Answers)
     except OSError:  # before anything touches the runs: two labs must not share a folder
         raise SystemExit(f"port {port} is taken. If the lab still runs there, stop it with Ctrl+C first; else choose another with --port") from None
-    lab = Lab(data, workers, go)
-    Answers.lab, Answers.hosts = lab, {"localhost", "127.0.0.1", "::1", *[one.lower() for one in allowed], *({host.lower()} - {"", "0.0.0.0", "::"})}
+    names = {name for name in map(host_of, allowed) if name}
+    lab, door = Lab(data, workers, go), Door(ROOT, data / "admin-link")
+    Answers.lab, Answers.door, Answers.shared, Answers.base = lab, door, Shared(), "/" + base.strip("/") if base.strip("/") else ""
+    Answers.hosts = {"localhost", "127.0.0.1", "::1", *names, *({host.lower()} - {"", "0.0.0.0", "::"})}
     server.daemon_threads = True
     url = address(host, port)
-    print(f"{NAME}, the GSD dial lab, on GSD build {lab.identity['build']}\n  {lab.processor}, {lab.cores} cores, {lab.wanted} workers\n  {url}\n  Ctrl+C stops it; runs under way are saved and go on at the next start", flush=True)
+    door.write_link(url)
+    phrase, file = door.passphrase()
+    print(f"{NAME}, the GSD dial lab, on GSD build {lab.identity['build']}\n  {lab.processor}, {lab.cores} cores, {lab.wanted} workers\n  {url}{', and as ' + ', '.join(sorted(names)) if names else ''}\n"
+          f"  Who opens it may look. To change anything, open the link in {door.link}{f', or sign in with the passphrase in {file}' if phrase else ''}\n  Ctrl+C stops it; runs under way are saved and go on at the next start", flush=True)
     signal.signal(signal.SIGINT, signal.default_int_handler)  # a shell may have started this in the background, deaf to it
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     if browser:
-        threading.Thread(target=show, args=(url,), daemon=True).start()  # the port is taken already, so the page waits for the line below
+        threading.Thread(target=show, args=(f"{url}/#once={door.way_in()}",), daemon=True).start()  # the port is taken already, so the page waits for the line below
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -801,4 +898,5 @@ def serve(port: int, host: str, allowed: list[str], workers: int | None, data: P
     finally:
         signal.signal(signal.SIGINT, signal.SIG_IGN)  # a second Ctrl+C must not cut the saving short
         lab.close()
+        door.link.unlink(missing_ok=True)
         server.server_close()

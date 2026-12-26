@@ -12,7 +12,7 @@ function drawBulk() {
     $("bulk").innerHTML = `<table class="bulktable"><thead><tr><th><button type="button" data-pick="*:*">All runs</button></th>${sizes.map((n) => `<th><button type="button" data-pick="*:${n}">N = ${big(n)}</button></th>`).join("")}</tr></thead><tbody>${laws.map((l) => `<tr><th scope="row"><button type="button" data-pick="${esc(l.id)}:*">${esc(l.name)}</button></th>${sizes.map((n) => `<td><button type="button" data-pick="${esc(keyOf(l.id, n))}" aria-label="${esc(l.name)} at N = ${big(n)}"><span></span></button></td>`).join("")}</tr>`).join("")}</tbody></table>`;
   }
   for (const b of $("bulk").querySelectorAll("button")) {
-    const keys = keysOf(b.dataset.pick); b.disabled = !keys.length; b.setAttribute("aria-pressed", keys.length > 0 && keys.every((key) => B.chosen.has(key)));
+    const keys = keysOf(b.dataset.pick); b.disabled = !keys.length || !D.admin; b.setAttribute("aria-pressed", keys.length > 0 && keys.every((key) => B.chosen.has(key)));
     if (b.firstElementChild) { const html = cellSaid(held.get(b.dataset.pick)); if (b.said !== html) { b.said = html; b.firstElementChild.innerHTML = html; } }
   }
   drawBulkActs();

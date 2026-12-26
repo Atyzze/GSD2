@@ -689,7 +689,7 @@ class Study:
         lately = [at for at, _cpu in self.lately if time.time() - at < 60]
         ended = note.get("ended", [])
         state = {**asked, "busy": busy, "left": left, "size": size, "over": over, "a_minute": len(lately), "trials": sum(len(found) for found in self.book.held.values()), "budget": {str(n): BUDGET[n] for n in SIZES},
-                 "stages": [{"name": name, "title": title, "is": "done" if name in ended else "now" if name == note.get("stage") else "next"} for name, title, _go in PLANS[asked["what"]]], "failed": self.failed[-5:],
+                 "stages": [{"name": name, "title": title, "is": "done" if name in ended else "now" if name == note.get("stage") else "next"} for name, title, _go in PLANS[asked["what"]]], "failed": [{key: value for key, value in one.items() if key != "where"} for one in self.failed[-5:]],
                  "depths": {name: {str(n): one[n] for n in SIZES} for name, one in DEPTHS.items()}, "by_size": BY_SIZE}
         if asked["what"] == "size":
             return {"state": state, "size": self._by_size(note)}
