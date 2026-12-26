@@ -32,24 +32,24 @@ class Engine:
 
 ENGINES = {
     "python": Engine(name="python", reference=True, sources=("graph_scale_dynamics/engine/*.py",), draws=(TWISTER, PHILOX)),
-    "rust": Engine(name="rust", reference=False, sources=("engine_rs/src/*.rs",), extension="gsd_engine_rs",
-                   version_file="engine_rs/Cargo.toml", doors=("in_process", "c_abi")),
-    "c": Engine(name="c", reference=False, sources=("engine_c/*.c", "engine_c/*.h"), version_file="engine_c/engine.toml",
+    "rust": Engine(name="rust", reference=False, sources=("engines/engine_rs/src/*.rs",), extension="gsd_engine_rs",
+                   version_file="engines/engine_rs/Cargo.toml", doors=("in_process", "c_abi")),
+    "c": Engine(name="c", reference=False, sources=("engines/engine_c/*.c", "engines/engine_c/*.h"), version_file="engines/engine_c/engine.toml",
                 doors=("c_abi",), library="libgsd_engine_c"),
     "base_asm": Engine(name="base_asm", reference=False,
-                       sources=("engine_vector/*.c", "engine_vector/*.h", "engine_base_asm/*.S", "engine_c/value.h", "engine_c/accounting.*"),
-                       version_file="engine_base_asm/engine.toml", doors=("c_abi",), library="libgsd_engine_base_asm", appended=True, draws=(TWISTER, PHILOX)),
+                       sources=("engines/engine_vector/*.c", "engines/engine_vector/*.h", "engines/engine_base_asm/*.S", "engines/engine_c/value.h", "engines/engine_c/accounting.*"),
+                       version_file="engines/engine_base_asm/engine.toml", doors=("c_abi",), library="libgsd_engine_base_asm", appended=True, draws=(TWISTER, PHILOX)),
     "vector": Engine(name="vector", reference=False,
-                     sources=("engine_vector/*.c", "engine_vector/*.h", "engine_vector/*.S", "engine_c/value.h",
-                              "engine_c/accounting.*"),
-                     version_file="engine_vector/engine.toml", doors=("c_abi",), library="libgsd_engine_vector",
+                     sources=("engines/engine_vector/*.c", "engines/engine_vector/*.h", "engines/engine_vector/*.S", "engines/engine_c/value.h",
+                              "engines/engine_c/accounting.*"),
+                     version_file="engines/engine_vector/engine.toml", doors=("c_abi",), library="libgsd_engine_vector",
                      needs=("avx512f", "bmi1", "bmi2", "abm"), appended=True),
 }
 WATCHES = {
-    "c": Engine(name="watch", reference=False, sources=("engine_watch/*.c", "engine_c/*.c", "engine_c/*.h"), version_file="engine_watch/engine.toml",
-                doors=("c_abi",), library="libgsd_engine_watch", appended=True, included=("engine_c/engine.c",)),
-    "vector": Engine(name="watch_vector", reference=False, sources=("engine_watch/*.c", *ENGINES["vector"].sources), version_file="engine_watch/engine.toml",
-                     doors=("c_abi",), library="libgsd_engine_watch_vector", defines=("WATCH_VECTOR",), appended=True, included=("engine_vector/engine.c",),
+    "c": Engine(name="watch", reference=False, sources=("engines/engine_watch/*.c", "engines/engine_c/*.c", "engines/engine_c/*.h"), version_file="engines/engine_watch/engine.toml",
+                doors=("c_abi",), library="libgsd_engine_watch", appended=True, included=("engines/engine_c/engine.c",)),
+    "vector": Engine(name="watch_vector", reference=False, sources=("engines/engine_watch/*.c", *ENGINES["vector"].sources), version_file="engines/engine_watch/engine.toml",
+                     doors=("c_abi",), library="libgsd_engine_watch_vector", defines=("WATCH_VECTOR",), appended=True, included=("engines/engine_vector/engine.c",),
                      needs=ENGINES["vector"].needs),
 }
 REFERENCE = next(name for name, engine in ENGINES.items() if engine.reference)

@@ -5,8 +5,8 @@ cd "$(dirname "$0")/.."
 command -v cargo >/dev/null || { echo "cargo is not installed"; exit 1; }
 if command -v uv >/dev/null; then
     uv sync --inexact
-    uv pip install --reinstall ./gsd/engine_rs
+    uv pip install --reinstall ./gsd/engines/engine_rs
 else
-    python3 -m pip install --force-reinstall ./gsd/engine_rs
+    python3 -m pip install --force-reinstall ./gsd/engines/engine_rs
 fi
 echo "Built. Start the lab again to use it."

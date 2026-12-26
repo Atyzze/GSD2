@@ -1,6 +1,7 @@
 """One run, made the way GSD's own worker makes it (graph_scale_dynamics/services/worker/child.py) without its database.
 
-The policy of a run is study 204's to the letter (policies.json was written out by GSD's own job_creation.one_shot_policy). What the lab adds is
+The policy of a run is study 204's (policies.json was written out by GSD's own job_creation.one_shot_policy), but for the engines: the lab uses GSD's newest setting for them,
+gsd-quiet-phase-5, which makes a run without its refused moves from the first move on wherever its fastest engines cover the law. What the lab adds is
 when a run ends: on the move that reaches the lowest energy of its law, or, if asked, until GSD's own rule calls it settled, or to a limit in
 sweeps or seconds. A result says which of these it was.
 """
@@ -15,13 +16,13 @@ from pathlib import Path
 
 from . import BUILD, DATA, laws
 from . import cubes as C
-from .film import CAMERA, FLOOR, AtTheFloor, Filmed
+from .film import CAMERA, FLOOR, AtTheFloor, Filmed, FromTheFirstMove
 from graph_scale_dynamics.research import closed_sheets
 from graph_scale_dynamics.engine import engine as E
 from graph_scale_dynamics.scaleflow import settled
 from graph_scale_dynamics.scaleflow.one_shot import StopRequested, analyze_one_shot_envelope, chain_probes, run_one_shot
 from graph_scale_dynamics.services.worker import engine_registry as R
-from graph_scale_dynamics.services.worker import quiet_engines, quiet_phase as P, random_sources
+from graph_scale_dynamics.services.worker import drawn_at_every_size, quiet_engines, quiet_phase as P, random_sources
 
 POLICIES = {int(n): policy for n, policy in json.loads(Path(__file__).with_name("policies.json").read_text(encoding="utf-8")).items()}
 BASE_SWEEPS = 250
@@ -61,7 +62,7 @@ def _over(name: str, contract: str | None, runs_as: str | None = None):
     runner, draws = R.runner_of(name)
     runner = Filmed(runner)
     if contract is not None:
-        runner = P.QuietPhase(runner, contract)
+        runner = FromTheFirstMove(runner, name, contract) if contract == P.SETTLED else P.QuietPhase(runner, contract, name)
 
     def run_simulation(candidate_spec: dict, n: int, seed: int, **given) -> dict:
         if runs_as is not None:
@@ -74,7 +75,7 @@ def simulate_with(engine: str, policy: dict, runs_as: str | None = None):
     """(simulate, policy): the engine asked for, and the policy with or without the engines that make no refused move."""
     quiet_engines.MAKERS = ALL_MAKERS
     if engine == "auto":
-        return _over(best_base(), P.DRAWN, runs_as), dict(policy, quiet_phase=P.DRAWN)
+        return _over(best_base(), P.SETTLED, runs_as), dict(policy, quiet_phase=P.SETTLED)
     if engine == "quiet":
         quiet_engines.MAKERS = ()
         return _over(best_base(), P.SOONER, runs_as), dict(policy, quiet_phase=P.SOONER)
@@ -83,6 +84,23 @@ def simulate_with(engine: str, policy: dict, runs_as: str | None = None):
     if not R.ENGINES[engine].reference and not (R.cpu_runs(engine) and R._rust_available(engine)):
         raise ValueError(f"{engine} does not run on this machine")
     return _over(engine, None, runs_as), {key: value for key, value in policy.items() if key not in ("quiet_phase", "run_report")}
+
+
+def goes_on(state: dict, spec: dict, n: int) -> dict:
+    """A run saved by a lab before build 7 stood under GSD's third setting. It goes on from the same graph and the same move, with the engines runs begin with now.
+    Every engine makes every move at the same chance a try, so what a run may turn into is not touched by where it changes over."""
+    from copy import copy
+    if state.get("setting") == P.SETTLED or not drawn_at_every_size.covers(spec, n):
+        return state
+    [chain] = state["checkpoint"]["chains"]
+    rows = chain["trajectory"]
+    stands = rows[-1].get(P.STANDS) if rows else None
+    if stands is None:
+        return state
+    by = drawn_at_every_size.DRAWS if stands.get("by") == "draws" else drawn_at_every_size.LISTS
+    now = copy(state)
+    now["checkpoint"] = dict(state["checkpoint"], chains=[dict(chain, trajectory=[*rows[:-1], {**rows[-1], P.STANDS: {**stands, drawn_at_every_size.BY: by, "weighed": int(stands["at"]), "changes": 0}}])])
+    return now
 
 
 def ended_there(state: dict | None, end: AtTheFloor, n: int) -> dict:
@@ -289,6 +307,8 @@ def run(job: dict, *, tell=None, looks=None, stop_file: Path | str | None = None
     law, began_as = laws.as_begun(job["law"], n, state)
     spec = laws.spec(law)
     simulate, policy = simulate_with(str(job.get("engine") or "auto"), policy_of(n, str(job.get("start") or "empty")), law.get("runs_as"))
+    if state is not None and policy.get("quiet_phase") == P.SETTLED:
+        state = goes_on(state, spec, n)
     sweeps, seconds = in_doublings(int(job.get("sweeps") or 0)), float(job.get("seconds") or 0)
     policy["probe_share_along"] = 0.0
     P.LONGEST, P.LONGEST_DRAWN = (sweeps * n, sweeps * n) if sweeps else (LAST_MOVE, LAST_MOVE)
@@ -305,14 +325,14 @@ def run(job: dict, *, tell=None, looks=None, stop_file: Path | str | None = None
         return before + time.process_time() - cpu
 
     def on_chunk(found: dict) -> None:
-        held["state"] = dict(found, cpu_before=spent(), effort=P.SPENT.said(), **({"began_as": began_as} if began_as else {}))
+        held["state"] = dict(found, cpu_before=spent(), effort=P.SPENT.said(), setting=policy.get("quiet_phase"), **({"began_as": began_as} if began_as else {}))
         if CAMERA.on:
             film_the_end(held["state"], last=False)
         if tell is not None:
             told = how_it_goes(held["state"], n, floor)
             if told is not None:
                 tell(told)
-        FLOOR.changes, FLOOR.rows = 0, []
+        FLOOR.saved()
         energy = float(found["checkpoint"]["chains"][0]["energy"])
         if FLOOR.met(energy):  # by an engine that is not looked at move by move
             [chain] = found["checkpoint"]["chains"]
@@ -370,21 +390,44 @@ def run(job: dict, *, tell=None, looks=None, stop_file: Path | str | None = None
     return made
 
 
+# the engines that skip refused moves, by the names the page has for them: written in, best for, weak at
+SKIPPING = {
+    "sheet_moves": ("Sheet", "C with AVX-512 instructions, on top of Quiet's C", "small graphs, to about 128 nodes, and the more so the less they still change", "larger graphs: it looks at the whole graph again after every change"),
+    "babe_moves": ("Tally", "C with AVX-512 instructions, on top of Quiet's C", "being the safety net: on a graph of a few hundred nodes that hardly changes any more it never tries in vain, so its speed is steady where the Sampler's is not", "graphs that still change, and laws other than squares 6 to overlap 1"),
+    "sampler": ("Sampler", "C with AVX-512 instructions", "graphs from about 256 nodes up, however large", "small graphs that hardly change any more, where it tries many moves for each it takes; and laws other than squares 6 to overlap 1"),
+    "quiet_moves": ("Quiet", "plain C", "laws and processors the others cannot run; the first changes of every run of Sheet and Tally are compared with its own", "speed: it is the slowest of the four, and more so the larger the graph"),
+}
+EVERY_MOVE = {
+    "vector": ("Vector", "C, with its 12 inner loops in AVX-512 assembly", "the first sweeps of a run, on a processor with AVX-512"),
+    "base_asm": ("Base assembly", "the C of Vector, with its 12 inner loops in SSE2 assembly", "the same on any other x86-64 processor"),
+    "c": ("C", "C", "any processor"),
+    "rust": ("Rust", "Rust", "checking the others: it is written apart from them"),
+    "python": ("Python", "Python", "saying what every engine has to do: the reference, and by far the slowest"),
+}
+
+
+def skipping() -> dict:
+    """The engines that make no refused move. The sampler is the newest of the two GSD has, where the processor has its instructions."""
+    from graph_scale_dynamics.research import babe_draws, babe_late, babe_moves, quiet_moves, sheet_moves
+    return {"quiet_moves": quiet_moves, "sheet_moves": sheet_moves, "babe_moves": babe_moves, "sampler": babe_draws if sheet_moves.lacking(needs=babe_late.NEEDS) else babe_late}
+
+
 def engines_here() -> list[dict]:
-    """Every engine of GSD on this machine: what it is, whether it runs, and to which size."""
-    said = {"python": "Python, the reference", "rust": "Rust", "c": "C", "base_asm": "C with x86-64 assembly (SSE2)", "vector": "C with AVX-512 assembly"}
-    out = []
-    from graph_scale_dynamics.research import babe_draws, babe_moves, quiet_moves, sheet_moves
-    base = best_base()
-    lacking = sheet_moves.lacking()
-    out.append({"id": "auto", "label": "GSD's own choice", "about": f"What study 204 runs: {base} for the first 1,000 sweeps, then whichever engine without refused moves fits (sheet, babe, babe-draws, or quiet).", "kind": "mix", "available": True})
-    out.append({"id": "quiet", "label": "Quiet only", "about": f"{base}, then the general engine without refused moves, with the sheet and babe engines left out.", "kind": "mix", "available": True})
-    for name in PLAIN:
+    """Every engine of GSD on this machine: what it is made of, what it is good and bad at, whether it runs, and to which size."""
+    from graph_scale_dynamics.research import sheet_moves
+    base, modules = EVERY_MOVE[best_base()][0], skipping()
+    held = {name: sheet_moves.lacking(needs=getattr(module, "NEEDS", ())) if getattr(module, "NEEDS", ()) else () for name, module in modules.items()}
+    then = "Sheet or Quiet" if not held["sheet_moves"] else "Quiet"
+    first = f"{base} makes the first 1,000 sweeps, then {then} goes on without the refused moves"
+    out = [{"id": "auto", "label": "The fastest engines", "kind": "mix", "available": True,
+            "about": f"{first}." if held["sampler"] else f"No refused move from the first one on: the Sampler, and Sheet or Tally where it would try too often in vain. For laws and temperatures the Sampler does not take, {first}."},
+           {"id": "quiet", "label": "Quiet only", "about": f"{base} makes the first 1,000 sweeps, then Quiet goes on alone. Much slower; to check the others by.", "kind": "mix", "available": True}]
+    for name, (label, written, best) in EVERY_MOVE.items():
         ready = R.ENGINES[name].reference or (R.cpu_runs(name) and R._rust_available(name))
         why = None if ready else "not built: run tools/build_rust.sh" if name == "rust" else f"needs a processor with {', '.join(R.ENGINES[name].needs)}" if not R.cpu_runs(name) else "needs a C compiler"
-        out.append({"id": name, "label": {"base_asm": "Base assembly", "vector": "Vector", "c": "C", "rust": "Rust", "python": "Python"}[name], "about": f"{said[name]}. Makes every try one by one, refused ones too.", "kind": "every try", "available": bool(ready), "why": why})
-    for name, module, to in (("quiet_moves", quiet_moves, quiet_moves.LARGEST), ("sheet_moves", sheet_moves, sheet_moves.LARGEST), ("babe_moves", babe_moves, babe_moves.LARGEST), ("babe_draws", babe_draws, babe_draws.LARGEST)):
-        needs = getattr(module, "NEEDS", ())
-        out.append({"id": name, "label": {"quiet_moves": "Quiet", "sheet_moves": "Sheet", "babe_moves": "Babe", "babe_draws": "Babe-draws"}[name], "about": f"Makes no refused move; to {to:,} nodes.", "kind": "no refused move",
-                    "available": not (needs and lacking), "why": f"needs {', '.join(lacking)}" if needs and lacking else None, "part_only": True})
+        out.append({"id": name, "label": label, "about": "Makes every try one by one, the refused ones too.", "written": written, "best": best, "weak": "graphs that hardly change any more: nearly every try is refused", "kind": "every try", "available": bool(ready), "why": why})
+    for name, (label, written, best, weak) in SKIPPING.items():
+        lacks = held[name]
+        out.append({"id": name, "label": label, "about": "Skips the refused moves.", "written": written, "best": best, "weak": weak, "to": int(modules[name].LARGEST), "kind": "no refused move",
+                    "available": not lacks, "why": f"needs a processor with {', '.join(lacks)}" if lacks else None, "part_only": True})
     return out
