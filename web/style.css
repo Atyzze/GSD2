@@ -130,12 +130,20 @@ summary{cursor:pointer;color:var(--soft)}
 .ownform input{display:block;width:100%;color:var(--ink)}
 .ownform p{grid-column:1/-1;margin:0}
 .nowhead{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:.5rem}
-.now h2+div,.nowhead+div{margin-bottom:1.8rem}
+.now h2+div,#running{margin-bottom:1.8rem}
 #batches{margin-top:.5rem}
 .going{display:grid;grid-template-columns:11rem 1fr 9.5rem;gap:.3rem 1rem;align-items:center;background:var(--panel);border-left:5px solid var(--hue);padding:.5rem .8rem;margin-bottom:3px}
 .going p{line-height:1.25}
 .going small{color:var(--soft);font-size:.9rem;display:block}
 .going svg{width:100%;height:46px;display:block}
+.slothint{margin:0 0 .6rem;max-width:none}
+.slot{grid-column:1/-1;height:5px;background:var(--sunk);overflow:hidden}
+.slot i{display:block;height:100%;background:var(--hue);transform-origin:0 50%;animation:slot linear both}
+.slot.kept i{animation:none;background:repeating-linear-gradient(115deg,var(--hue) 0 3px,transparent 3px 7px)}
+.leaving>:not(.slot){opacity:.55}
+.leaving .slot i{background:var(--ink)}
+@keyframes slot{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@media (prefers-reduced-motion:reduce){.slot i{animation-play-state:paused}}
 .batch{background:var(--panel);padding:.6rem .8rem;margin-bottom:3px;display:grid;grid-template-columns:1fr auto;gap:.2rem 1rem}
 .batch small{color:var(--soft);font-size:.92rem;grid-column:1}
 .batch .bar{grid-column:1/-1;display:flex;height:6px;background:var(--sunk);gap:1px;margin-top:.25rem}
@@ -211,6 +219,11 @@ dialog::backdrop{background:rgb(8 18 24/.72)}
 .graphbar{display:flex;justify-content:space-between;gap:1rem;align-items:flex-start;padding:.7rem 1rem .6rem}
 .graphbar p:first-child{font-weight:600;font-size:1.2rem;line-height:1.2}
 #graphnow{color:var(--soft)}
+.graphbar>div:first-child{flex:1;min-width:0}
+#g-wait{height:6px;max-width:34rem;margin-top:.45rem;background:var(--sunk);overflow:hidden}
+#g-wait[hidden]{display:none}
+#g-wait i{display:block;height:100%;width:0;background:var(--ink);transition:width .6s linear}
+@media (max-width:700px){.graphbar>div:first-child{flex-basis:100%}}
 .graphbar .acts{display:flex;gap:.5rem;flex:none}
 .stage{position:relative;background:var(--sunk)}
 #graphcanvas{width:100%;height:min(60vh,680px);display:block;cursor:grab;touch-action:none}
