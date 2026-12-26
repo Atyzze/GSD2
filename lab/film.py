@@ -354,12 +354,22 @@ class Filmed:
                 yield at
 
 
+STILL_LIVELY = 0.01  # of all moves tried, those made. No run from the empty graph goes to the engines that weigh every move before it is under 0.003
+
+
 class FromTheFirstMove(drawn_at_every_size.AtEverySize):
     """GSD's newest setting: where the fastest engines cover the law, a run is made without its refused moves from the first move on, and only else by a plain engine first."""
 
     def _weighed(self, ctx, held, at, stands):
         """Which engine goes on. A run that was saved right after this was settled goes on by what was settled: asked again it would know nothing of the changes before, and could choose otherwise."""
-        return stands if stands is not None and int(stands["look"]) == int(at) else super()._weighed(ctx, held, at, stands)
+        if stands is not None and int(stands["look"]) == int(at):
+            return stands
+        found = super()._weighed(ctx, held, at, stands)
+        if found is None or found[drawn_at_every_size.BY] != drawn_at_every_size.LISTS:
+            return found
+        # A random graph with many links to a node, soon after its start: moves are dear to draw there, but the engines that weigh every move cannot hold it and take seconds a change. As long as so many moves are still made, the plain engine is the quick one, until the next look.
+        chance, _by = quiet_engines.chance(ctx.candidate_spec, int(ctx.n), drawn_at_every_size.W.pairs(held.edges_now()), enough=1 / STILL_LIVELY)
+        return None if chance is not None and chance >= STILL_LIVELY else found
 
     def _stretch(self, *given, **more):
         CAMERA.each_call = True

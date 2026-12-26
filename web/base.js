@@ -11,7 +11,7 @@ const refusal = (r) => REFUSED[r] || (r || "refused").toLowerCase().replaceAll("
 const SLOTS = { d3: "var(--d3)", d4n: "var(--d4)", d5: "var(--d5)", d6: "var(--d6)" };
 const hue = (id) => SLOTS[id] || "var(--own)";
 const store = { get(k, d) { try { return localStorage.getItem("gsdlab-" + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem("gsdlab-" + k, v); } catch { /* a private window */ } } };
-const S = { state: null, summary: null, race: null, law: "d4n", n: 64, engine: "auto", start: "empty", measure: "floor", seen: "", curves: null, form: false, raceLaw: "d4n", picked: null };
+const S = { state: null, summary: null, race: null, law: "d4n", n: 64, engine: "auto", start: "both", measure: "floor", seen: "", curves: null, form: false, raceLaw: "d4n", picked: null };
 
 /* the token of who may change the lab, kept by this browser; read each time, so that every tab has the newest */
 const keyRing = { held: "", key() { return store.get("admin", "") || this.held; }, keep(key) { this.held = key; store.set("admin", key); }, drop(key) { if (this.held === key) this.held = ""; if (store.get("admin", "") === key) store.set("admin", ""); } };

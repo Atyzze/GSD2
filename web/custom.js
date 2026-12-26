@@ -66,15 +66,14 @@ $("c-file").onchange = async (e) => {
 };
 
 /* the press that keeps and runs it */
-const customAsked = () => ({ sizes: [...document.querySelectorAll("#c-sizes input:checked")].map((i) => +i.value), first_seed: +$("c-first").value, seeds: +$("c-seeds").value, start: $("c-start").value, engine: $("c-engine").value, until: "floor" });
-function countCustom() { const a = customAsked(), k = a.sizes.length * a.seeds, ready = C.look && !C.stale && !C.look.problems.length; $("c-go").disabled = C.busy || !ready || !(k > 0); $("c-go").textContent = k > 0 ? `Keep it and start ${big(k)} run${k === 1 ? "" : "s"}` : "Keep it and run"; $("c-keep").disabled = C.busy || !ready || !!C.look.here; }
-async function keepCustom(run) {
+function countCustom() { const ready = C.look && !C.stale && !C.look.problems.length, there = !!C.look?.here; $("c-go").disabled = C.busy || !ready; $("c-go").textContent = there ? "Set its seeds" : "Keep it and set its seeds"; $("c-keep").disabled = C.busy || !ready || there; }
+async function keepCustom(go) {
   const said = $("c-said"); said.className = "said"; C.busy = true; countCustom();
   try {
-    const kept = await ask("/api/law/keep", { spec: C.draft, name: $("c-name").value }), made = run ? await ask("/api/start", { ...customAsked(), laws: [kept.id] }) : null;
+    const kept = await ask("/api/law/keep", { spec: C.draft, name: $("c-name").value });
     S.seen = ""; await look(); const law = S.state.laws.find((l) => l.id === kept.id); if (law) { C.from = law.card.law; C.base = copyOf(C.draft); }
-    said.innerHTML = `${kept.new ? "Kept" : "It is here already"} as <a href="#law=${esc(law?.card.law || "")}">${esc(kept.name)}</a>.${made ? ` ${made.asked ? `${big(made.asked)} runs asked for${made.there_already ? `, ${big(made.there_already)} were there already` : ""}; they go before those asked for earlier. <a href="#run">Watch them on Run</a>.` : "All of these runs are there already. Choose other seeds or sizes."}` : ""}`;
-    lookAtCard();
+    said.innerHTML = `${kept.new ? "Kept" : "It is here already"} as <a href="#law=${esc(law?.card.law || "")}">${esc(kept.name)}</a>.`; lookAtCard();
+    if (go && law) { pickLaw(law.id); location.hash = "run"; }
   } catch (w) { said.className = "said wrong"; said.textContent = w.message; } finally { C.busy = false; countCustom(); }
 }
 $("c-ask").addEventListener("input", countCustom);
@@ -85,11 +84,11 @@ $("c-keep").onclick = () => keepCustom(false);
 function drawOwn() {
   const own = S.state.laws.filter((l) => l.own), key = own.map((l) => l.id).join() + S.at; if (C.drawn === key) return; C.drawn = key;
   const row = (l) => { const cells = S.summary.cells.filter((c) => c.law === l.id && c.asked).sort((a, b) => a.n - b.n);
-    return `<article class="ownlaw">${cardOf(l)}<div><h3>${esc(l.name)}</h3><p class="hint">${esc(l.formula)}, ${esc(heatOf(l))}</p>${cells.length ? `<ul>${cells.map((c) => `<li><button type="button" class="link" data-go="${esc(l.card.law)}" data-n="${c.n}">N = ${big(c.n)}</button> ${c.runs ? `${big(c.runs)} of ${big(c.asked)} seeds ended${l.floor != null ? `, ${big(c.reached)} at the lowest energy` : ""}: ${c.ends.filter(([end]) => end !== "still going").slice(0, 3).map(([end, k]) => `${esc(label(end))} ${k}`).join(", ")}` : `${big(c.asked)} seeds${c.going ? `, ${big(c.going)} on their way` : " waiting"}`}</li>`).join("")}</ul>` : `<p class="hint">No runs of it for this engine and start yet.</p>`}<div class="line"><button type="button" data-card="${esc(l.card.law)}">Put it on the card</button><button type="button" class="quiet" data-gone="${esc(l.id)}">Remove</button></div></div></article>`; };
+    return `<article class="ownlaw">${cardOf(l)}<div><h3>${esc(l.name)}</h3><p class="hint">${esc(l.formula)}, ${esc(heatOf(l))}</p>${cells.length ? `<ul>${cells.map((c) => `<li><button type="button" class="link" data-go="${esc(l.card.law)}" data-n="${c.n}">N = ${big(c.n)}</button> ${c.runs ? `${big(c.runs)} of ${big(c.asked)} seeds ended${l.floor != null ? `, ${big(c.reached)} at the lowest energy` : ""}: ${c.ends.filter(([end]) => end !== "still going").slice(0, 3).map(([end, k]) => `${esc(label(end))} ${k}`).join(", ")}` : `${big(c.asked)} seeds${c.going ? `, ${big(c.going)} on their way` : " waiting"}`}</li>`).join("")}</ul>` : `<p class="hint">No runs of it for this engine and start yet.</p>`}<div class="line"><button type="button" data-seeds="${esc(l.id)}">Set its seeds</button><button type="button" data-card="${esc(l.card.law)}">Put it on the card</button><button type="button" class="quiet" data-gone="${esc(l.id)}">Remove</button></div></div></article>`; };
   $("c-own").innerHTML = own.length ? own.map(row).join("") : `<p class="empty">None yet. Change a part of the card and keep it.</p>`; tellCards();
 }
 $("c-own").addEventListener("click", async (e) => {
-  const { go, card, gone, n, sure } = e.target.dataset;
+  const { go, card, gone, n, sure, seeds } = e.target.dataset; if (seeds) { pickLaw(seeds); location.hash = "run"; return; }
   if (go) { const law = byHash(go); if (law) { choose(law.id, +n); location.hash = "compare"; } }
   else if (card) { const law = byHash(card); if (law) { putOnCard(law.card.spec, law.card.law, law.name.includes("~") ? "" : law.name); $("view-custom").scrollIntoView(); } }
   else if (gone) { if (!sure) { e.target.dataset.sure = 1; e.target.textContent = "Remove it and its runs?"; return; } try { await ask("/api/law/drop", { id: gone }); if (S.law === gone) S.law = "d4n"; S.seen = ""; await look(); lookAtCard(); } catch (w) { $("c-said").className = "said wrong"; $("c-said").textContent = w.message; } }
@@ -100,11 +99,6 @@ function lineOnCard(beta, r) { const control = S.state.laws.find((l) => l.contro
 
 function drawCustom() {
   const st = S.state, wanted = location.hash.slice(1).split("=")[1] || "";
-  if (!$("c-sizes").childElementCount) {
-    $("c-sizes").innerHTML = st.rungs.map((n) => `<label><input type="checkbox" value="${n}" checked>N = ${big(n)}</label>`).join("");
-    $("c-start").innerHTML = st.starts.map((s) => `<option>${s}</option>`).join("");
-    $("c-engine").innerHTML = st.engines.filter((e) => !e.part_only).map((e) => `<option value="${e.id}" ${e.available ? "" : "disabled"}>${esc(e.label)}${e.available ? "" : " (not here)"}</option>`).join("");
-  }
   if (!C.draft || (wanted && C.asked !== location.hash)) { C.asked = location.hash; const law = byHash(wanted) || st.laws.find((l) => l.control); putOnCard(law.card.spec, law.card.law, law.own && !law.name.includes("~") ? law.name : ""); }
   fillFrom(); if (S.summary) drawOwn();
 }

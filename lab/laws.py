@@ -6,6 +6,7 @@ import math
 
 from . import ROOT  # noqa: F401  (puts gsd/ on the path)
 from graph_scale_dynamics.domain.model import candidate_id
+from graph_scale_dynamics.domain.randomness import derive_seed
 from graph_scale_dynamics.dsl import dsl
 
 RUNGS = (64, 256, 1024, 4096)
@@ -232,6 +233,17 @@ def floor(law: dict, n: int | None = None) -> float | None:
             return degree_screen.floor_per_node(spec(law), n or 1024)
     except (ArithmeticError, KeyError, TypeError, ValueError):
         return None
+
+
+DEGREE_BEFORE = 3.637129  # links a node of every random start until build 15, which was GSD's one for its study
+MOST_AT_THE_START = 30  # links a node: a run ends where a graph passes 32
+
+
+def start_degree(law: dict, n: int, seed: int) -> float:
+    """The mean degree of the random graph a seed begins with: drawn for each seed by itself, evenly between none and twice the links the law wants, so that half of them have too few links and half too many. The same seed always draws the same."""
+    most = min(2.0 * (law.get("k") or 4), MOST_AT_THE_START, n - 1)
+    share = derive_seed("gsdv2-random-start-mean-degree", int(n), int(seed)) / float(2 ** 256)
+    return max(0.01, round(most * (1.0 - share), 2))
 
 
 def _degree_4() -> dict:
