@@ -219,6 +219,10 @@ dialog::backdrop{background:rgb(8 18 24/.72)}
 .graphbar{display:flex;justify-content:space-between;gap:1rem;align-items:flex-start;padding:.7rem 1rem .6rem}
 .graphbar p:first-child{font-weight:600;font-size:1.2rem;line-height:1.2}
 #graphnow{color:var(--soft)}
+.graphbar>div:first-child{flex:1;min-width:0}
+#g-wait{height:6px;max-width:34rem;margin-top:.45rem;background:var(--sunk);overflow:hidden}
+#g-wait[hidden]{display:none}
+#g-wait i{display:block;height:100%;width:0;background:var(--ink);transition:width .6s linear}
 .graphbar .acts{display:flex;gap:.5rem;flex:none}
 .stage{position:relative;background:var(--sunk)}
 #graphcanvas{width:100%;height:min(60vh,680px);display:block;cursor:grab;touch-action:none}

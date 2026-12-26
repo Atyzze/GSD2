@@ -145,28 +145,45 @@ function showOnDial() {
 let big3d, O = null, readAt = 0;
 async function openRun(id, live = false) {
   S.picked = id; const box = $("graphbox"), mine = O = { id, mode: "replay", film: null, run: null };
-  $("graphsaid").textContent = "Fetching its film"; $("graphnow").textContent = ""; $("graphfacts").innerHTML = $("timeline").innerHTML = $("g-reads").innerHTML = ""; $("g-first").hidden = $("g-mode").hidden = true;
+  $("graphsaid").textContent = "Fetching its film"; $("graphnow").textContent = ""; $("graphfacts").innerHTML = $("timeline").innerHTML = $("g-reads").innerHTML = ""; $("g-first").hidden = $("g-mode").hidden = $("g-wait").hidden = true;
   Object.assign(big3d, { film: null, key: null, live: false, zoomed: 1, playing: true, a: 0.6 }); $("g-play").textContent = "Pause"; $("g-play").disabled = false;
   if (!box.open) box.showModal(); soloPlayer = big3d;
   try { await loadOpen(mine); } catch (w) { $("graphnow").textContent = w.message; } if (O !== mine) return;
   setMode(mine.run && mine.run.status !== "done" && (live || mine.run.first) ? "live" : "replay"); follow(mine);
 }
 async function loadOpen(mine) {
-  const run = await ask(`/api/run?id=${mine.id}`), film = await fetchFilm(mine.id).catch(() => null); if (O !== mine) return;
+  const [run, l] = await Promise.all([ask(`/api/run?id=${mine.id}`), ask(`/api/live?id=${mine.id}`)]); if (O !== mine) return; mine.live = l;
+  if (!mine.run) { Object.assign(mine, { run, law: S.state.laws.find((x) => x.id === run.law) }); tellOpen(mine); }
+  const film = await fetchFilm(mine.id).catch(() => null); if (O !== mine) return;
   const law = S.state.laws.find((l) => l.id === run.law), before = mine.film?.frames.length || 0; Object.assign(mine, { run, law, floor: run.result?.floor_a_node ?? run.goes?.floor_a_node ?? law.floor });
   $("graphbox").style.setProperty("--hue", kindHue(run.result ? run.result.end : run.goes?.looks)); tellOpen(mine);
   if (film?.frames.length) { mine.film = film; big3d.show(mine.id, film, { k: law.k }); if (mine.mode === "live") big3d.goLive(true); if (film.frames.length !== before) drawTimeline(mine); }
 }
 const STOPPED = { ceiling: "at its sweep limit", frozen: "at rest", completed: "settled, still moving", "on the floor": "at the lowest energy", mean_degree_cap: "too dense", "out of time": "out of time" };
-function tellOpen(mine, l) {
-  const { run, law } = mine, r = run.result, g = l?.goes || run.goes, status = l?.status || run.status, first = l ? l.first : run.first > 0;
+const HELD = { race: "the engine race has the machine to itself", study: "the study has every core" };
+const NOT_IN_LINE = { cancelled: "Let go of: it waits no more", failed: "It failed; the Run page says why", done: "It has just ended" };
+const clockAt = (left) => { const at = new Date(Date.now() + 1000 * left), today = at.toDateString() === new Date().toDateString(); return at.toLocaleString([], { ...(today ? {} : { weekday: "short", day: "numeric", month: "short" }), hour: "2-digit", minute: "2-digit" }); };
+function placeOf(l) {
+  if (NOT_IN_LINE[l.status]) return NOT_IN_LINE[l.status];
+  if (l.status === "running") return `Running now${l.first ? ", ahead of all others" : ""}`;
+  if (l.first) return "Making room for it: another run is being saved";
+  const line = l.ahead ? `Waiting behind ${big(l.ahead)} other run${l.ahead === 1 ? "" : "s"}` : "Waiting, next in line", why = l.paused ? "the queue is paused" : HELD[l.held], which = l.turns ? "next" : "first";
+  if (why) return `${line}; ${why}`;
+  return !l.slot ? line : l.slot.left < 5 ? `${line}. Its ${which} slot comes any moment` : `${line}. Its ${which} slot comes in about ${span(l.slot.left)}, at ${clockAt(l.slot.left)}`;
+}
+function drawWait(l) {
+  const box = $("g-wait"), slot = l.status === "queued" && !l.first ? l.slot : null; box.hidden = !slot; if (!slot) return;
+  const share = slot.waited / Math.max(1e-9, slot.waited + slot.left); box.firstElementChild.style.width = `${100 * share}%`; box.setAttribute("aria-valuenow", Math.round(100 * share)); box.dataset.tip = `It has waited ${span(slot.waited)} for this slot, with about ${span(slot.left)} to go`;
+}
+function tellOpen(mine) {
+  const { run, law, live: l } = mine, r = run.result, g = l.goes || run.goes, first = l.first;
   $("graphsaid").textContent = `${law.name}, N = ${big(run.n)}, seed ${run.seed}: ${r ? label(r.end) : g?.looks && g.looks !== OPEN ? `now ${label(g.looks)}` : OPEN}`;
-  const place = status === "running" ? `Running now${first ? ", ahead of all others" : ""}` : first ? "Making room for it: another run is being saved" : l?.ahead != null ? `Waiting behind ${big(l.ahead)} other runs${l.paused ? "; the queue is paused" : ""}` : "Waiting";
-  $("graphnow").textContent = `${r ? (r.reached ? "At the lowest energy" : r.floor_a_node == null ? "Ended. The lowest energy of this law is not known" : "Stopped above the lowest energy") : place}${!r && atLowest(g) ? ". At the lowest energy right now; it ends as soon as its turn comes" : ""}`;
+  drawWait(l);
+  $("graphnow").textContent = `${r ? (r.reached ? "At the lowest energy" : r.floor_a_node == null ? "Ended. The lowest energy of this law is not known" : "Stopped above the lowest energy") : placeOf(l)}${!r && atLowest(g) ? ". At the lowest energy right now; it ends as soon as its turn comes" : ""}`;
   $("g-first").hidden = $("g-mode").hidden = !!r; $("g-first").textContent = first ? "Let it take turns again" : "Run this seed first"; $("g-first").dataset.on = first ? 1 : "";
   const facts = r ? [["Energy a node", num(r.energy_a_node, 4)], ["Lowest possible", num(r.floor_a_node, 2)], ["Stopped", STOPPED[r.reason] || r.reason], ["Sweeps", big(r.sweeps)], ["Changes made", big(r.changes)], ["Mean degree", num(r.mean_degree, 3)], ["Pieces", r.pieces], ["Curvature", num(r.curvature, 3)],
     ...["d_s", "d_V", "d_B", "d_w"].map((p) => [p, r.probes[p].valid ? num(r.probes[p].value) : refusal(r.probes[p].refusal)]), ...(r.cubes ? [["Cubes", `${r.cubes.cubes} of ${run.n}`]] : []), ["Engine time", span(r.cpu_run)], ["Probe time", span(r.cpu_probes)], ...Object.entries(r.by_engine).filter(([, v]) => v.changes).map(([k, v]) => [k.replace(/-\d+$/, ""), `${big(v.changes)} changes, ${span(v.changing_seconds)}`])]
-    : g ? [["Energy a node", num(g.energy_a_node, 4)], ["Lowest possible", num(g.floor_a_node, 2)], ["Sweeps so far", big(g.sweeps)], ["Changes made", big(g.changes)], ["Mean degree", num(g.mean_degree, 3)], ["Pieces", g.pieces ?? "\u2013"], ["Nodes right so far", g.share == null ? "\u2013" : percent(g.share, 1)], ["Engine time", span(g.cpu)], ["Turns taken", l?.turns ?? run.turns]] : [];
+    : g ? [["Energy a node", num(g.energy_a_node, 4)], ["Lowest possible", num(g.floor_a_node, 2)], ["Sweeps so far", big(g.sweeps)], ["Changes made", big(g.changes)], ["Mean degree", num(g.mean_degree, 3)], ["Pieces", g.pieces ?? "\u2013"], ["Nodes right so far", g.share == null ? "\u2013" : percent(g.share, 1)], ["Engine time", span(g.cpu)], ["Turns taken", l.turns]] : [];
   const words = r?.sheet?.words && !/no closed/.test(r.end) ? `GSD\u2019s sheet reader: ${r.sheet.words}` : (g?.words || run.words) ? `The lab\u2019s reader: ${g?.words || run.words}` : "";
   const fore = !r && g?.looks && S.forecast?.key === cellKey() && run.law === S.law && run.n === S.n ? becameOf(g.looks) : "";
   $("graphfacts").innerHTML = facts.map(([a, b]) => `<div><span>${esc(a)}</span><b>${esc(b)}</b></div>`).join("") + (words ? `<p>${esc(words)}</p>` : "") + (fore ? `<p>${esc(fore)}</p>` : "");
@@ -180,7 +197,7 @@ async function follow(mine) {
       if (mine.run && mine.run.status !== "done") {
         const l = await ask(`/api/live?id=${mine.id}`); if (O !== mine) return;
         if (l.status === "done") { await loadOpen(mine); if (O !== mine) return; setMode("replay", mine.mode === "live"); S.seen = ""; look(); continue; }
-        mine.run.status = l.status; mine.run.first = l.first ? 1 : 0; if (l.goes) mine.run.goes = l.goes; tellOpen(mine, l);
+        mine.live = l; mine.run.status = l.status; mine.run.first = l.first ? 1 : 0; if (l.goes) mine.run.goes = l.goes; tellOpen(mine);
         if (live && l.now) big3d.now(l.now.links, l.now.sweeps, l.goes?.looks === OPEN ? "" : l.goes?.looks, l.goes?.share);
       }
       if (live && ++round % 9 === 0) await loadOpen(mine);
@@ -214,7 +231,7 @@ $("g-speed").onchange = (e) => { big3d.speed = +e.target.value; };
 $("g-spin").onchange = (e) => { big3d.spin = e.target.checked; };
 $("g-faces").onchange = (e) => { big3d.faces = e.target.checked; big3d.changed = true; };
 $("g-mode").onclick = (e) => { if (e.target.dataset.mode) setMode(e.target.dataset.mode); };
-$("g-first").onclick = async (e) => { const on = !e.target.dataset.on; e.target.disabled = true; try { await ask("/api/first", { id: O.id, on }); O.run.first = on ? 1 : 0; if (on) setMode("live"); tellOpen(O); look(); } catch (w) { $("graphnow").textContent = w.message; } finally { e.target.disabled = false; } };
+$("g-first").onclick = async (e) => { const on = !e.target.dataset.on; e.target.disabled = true; try { const mine = O; await ask("/api/first", { id: mine.id, on }); const l = await ask(`/api/live?id=${mine.id}`); if (O !== mine) return; mine.live = l; mine.run.first = on ? 1 : 0; if (on) setMode("live"); tellOpen(mine); look(); } catch (w) { $("graphnow").textContent = w.message; } finally { e.target.disabled = false; } };
 { /* the film's line is its slider */
   const t = $("timeline"); let held = false;
   const to = (e) => { if (!O?.film || !O.x) return; const r = t.getBoundingClientRect(); if (O.mode === "live") setMode("replay"); setPlaying(false); big3d.seek(((e.clientX - r.left) / r.width * O.wide - 8) / (O.wide - 16)); };

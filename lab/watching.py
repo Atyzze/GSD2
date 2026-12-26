@@ -3,14 +3,18 @@ from __future__ import annotations
 
 import json
 import time
+from time import perf_counter
 
-from . import film, worker
+from . import film, line, worker
 from .store import unpacked
 
 WATCHED_FOR = 6.0  # seconds after the page last asked to see a run live
 LOOKS = ("looks", "share", "pieces", "words")
 SLOT = 60.0
 SLOTS_AT_THE_LOWEST = 3
+PACE_HOLDS = 10.0
+ASKED_AGAIN_AFTER = 10
+CELL = ("law", "n", "engine", "start")
 
 
 class Watching:
@@ -27,6 +31,7 @@ class Watching:
                 raise ValueError("that run is not waiting or running")
             at = time.time() if on else 0.0
             self.store.do("UPDATE runs SET first=? WHERE id=?", at, run)
+            self.others = (None, 0.0, [])
             for one in self.workers.values():
                 if one["run"] == run:
                     one["job"]["first"], one["began"] = at, time.time()
@@ -100,7 +105,7 @@ class Watching:
 
     def live(self, run: int) -> dict:
         """A run as it is this moment. Asking is what makes its worker show it."""
-        found = self.store.ask("SELECT id, n, status, first, near, turns, batch, place FROM runs WHERE id=?", run)
+        found = self.store.ask("SELECT id, n, status, first, near, turns, batch, place, (SELECT made FROM batches WHERE batches.id=runs.batch) AS made FROM runs WHERE id=?", run)
         if not found:
             raise ValueError("no such run")
         [row] = found
@@ -110,12 +115,61 @@ class Watching:
             if row["status"] in ("running", "queued"):
                 self.watch_file(run).touch()
                 self.watches[run] = time.time()
-        ahead = None
-        if row["status"] == "queued":
-            [ahead] = self.store.ask("SELECT COUNT(*) AS count FROM runs WHERE status='queued' AND (first>? OR first=? AND (near>? OR near=? AND (turns<? OR turns=? AND (batch>? OR batch=? AND (place<? OR place=? AND id<?)))))",
-                                     row["first"], row["first"], row["near"], row["near"], row["turns"], row["turns"], row["batch"], row["batch"], row["place"], row["place"], run)
+        ahead, slot = self._line(row) if row["status"] == "queued" else (None, None)
         return {"id": run, "status": row["status"], "first": row["first"] > 0, "turns": row["turns"], "goes": goes, "now": film.read_now(self.now_file(run)) if row["status"] == "running" else None,
-                "ahead": None if ahead is None else ahead["count"], "paused": self.paused, "busy": sum(one["run"] is not None for one in self.workers.values())}
+                "ahead": ahead, "slot": slot, "paused": self.paused, "held": self._held_by(), "busy": sum(one["run"] is not None for one in self.workers.values())}
+
+    def _held_by(self) -> str | None:
+        return "race" if self.racing is not None or self.race_wanted is not None else "study" if self._own_cores() == 0 else None
+
+    def _others(self, row: dict) -> list[dict]:
+        place = tuple(row[key] for key in ("first", "near", "batch", "place", "id"))
+        held, until, others = self.others
+        if held == place and perf_counter() < until:
+            return others
+        begun = perf_counter()
+        sooner = "(first>?1 OR first=?1 AND near>?2)"
+        before = "(batch>?3 OR batch=?3 AND (place<?4 OR place=?4 AND id<?5))"
+        others = self.store.ask(f"SELECT {', '.join(CELL)}, status, turns, first>0 AS put, {sooner} AS sooner, first=?1 AND near=?2 AS level, {before} AS before, COUNT(*) AS count FROM runs "
+                                f"WHERE status IN ('queued', 'running') AND id<>?5 GROUP BY {', '.join(CELL)}, status, turns, put, sooner, level, before", *place)
+        self.others = (place, perf_counter() + ASKED_AGAIN_AFTER * (perf_counter() - begun), others)
+        return others
+
+    def _line(self, row: dict) -> tuple[int, dict | None]:
+        ahead, slots, seconds, pace, others = 0, 0.0, 0.0, self._pace(), self._others(row)
+        for other in others:
+            waits = other["status"] == "queued"
+            at_most = int(waits) if other["sooner"] else max(0, row["turns"] - other["turns"] - (not waits) + other["before"]) if other["level"] else 0
+            ahead += other["count"] if waits and at_most else 0
+            if at_most and not other["put"]:
+                each, ending = pace.get(tuple(other[key] for key in CELL), (SLOT, 0.0))
+                taken = line.slots_taken(other["count"], at_most, ending)
+                slots, seconds = slots + taken, seconds + taken * each
+        if row["first"] or self.paused or self._held_by():
+            return ahead, None
+        free = self._cores_free_in(pace, sum(other["count"] for other in others if other["put"]))
+        left = line.seconds_until_free(free, slots, seconds / slots if slots else SLOT)
+        kept = worker.state_file(self.data, row["id"])
+        since = max(self.moving, kept.stat().st_mtime if kept.is_file() else row["made"] or 0.0)
+        return ahead, None if left is None else {"left": round(left, 1), "waited": round(max(0.0, time.time() - since), 1)}
+
+    def _cores_free_in(self, pace: dict, kept: int) -> list[float]:
+        with self.lock:
+            busy = [one for one in self.workers.values() if one["run"] is not None and not one["job"]["first"]]
+            left = [0.0 if one["run"] in self.stopping else max(0.0, min(self._slot(one) - (time.time() - one["began"]), pace.get(tuple(one["job"][key] for key in CELL), (SLOT, 0.0))[0])) for one in busy]
+        cores = max(0, self._own_cores() - kept)
+        return sorted([*left, *[0.0] * (cores - len(left))])[:cores]
+
+    def _pace(self) -> dict:
+        at, held = self.pace
+        if time.time() - at > PACE_HOLDS:
+            held = {}
+            for cell in self.store.ask(f"SELECT {', '.join(CELL)}, SUM(turns) AS turns, SUM(status='done') AS done, SUM(CASE WHEN status='done' THEN MIN(ended-began, ?) ELSE 0 END) AS last FROM runs GROUP BY {', '.join(CELL)}", SLOT):
+                slots = cell["turns"] + cell["done"]
+                if slots:
+                    held[tuple(cell[key] for key in CELL)] = ((cell["turns"] * SLOT + cell["last"]) / slots, cell["done"] / slots)
+            self.pace = (time.time(), held)
+        return held
 
     def forecast(self, law: str, n: int, engine: str, start: str) -> dict:
         """What became of the ended seeds of a cell that once looked as others look now: for each look of a graph that was not at its end, how often it led to which end, every frame of their films counted once."""

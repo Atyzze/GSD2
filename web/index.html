@@ -173,7 +173,7 @@
 </main>
 <div id="tip" role="tooltip" hidden></div>
 <dialog id="graphbox" aria-labelledby="graphsaid">
-  <div class="graphbar"><div><p id="graphsaid"></p><p id="graphnow" aria-live="polite"></p></div><div class="acts"><button type="button" class="go small" id="g-first" hidden>Run this seed first</button><button type="button" id="graphclose">Close</button></div></div>
+  <div class="graphbar"><div><p id="graphsaid"></p><p id="graphnow" aria-live="polite"></p><div id="g-wait" role="progressbar" aria-label="How far it is to its next slot" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div></div><div class="acts"><button type="button" class="go small" id="g-first" hidden>Run this seed first</button><button type="button" id="graphclose">Close</button></div></div>
   <div class="stage"><canvas id="graphcanvas" aria-label="The graph in three dimensions. Drag to turn it, scroll to come nearer."></canvas><div id="g-reads"></div></div>
   <svg id="timeline" aria-label="The film: press or drag to go to a moment"></svg>
   <div class="control"><div class="pick" id="g-mode" role="group" aria-label="What is shown" hidden><button type="button" data-mode="replay" aria-pressed="true">Replay</button><button type="button" data-mode="live" aria-pressed="false">Live</button></div>

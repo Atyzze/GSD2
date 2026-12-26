@@ -31,6 +31,7 @@ class Pretend(server.Lab):
         self.wanted = self.cores = self.threads = cores
         self.workers = {number: {"process": None, "pipe": SimpleNamespace(send=lambda _job: None), "ready": True, "run": None, "goes": None} for number in range(1, cores + 1)}
         self.stopping, self.watches, self.films, self.seen, self.done_lately = {}, {}, {}, {}, []
+        self.pace, self.others, self.moving = (0.0, {}), (None, 0.0, []), self.clock.now
         self.paused = self.leaving = self.closing = False
         self.racing = self.race_wanted = None
         self.study = SimpleNamespace(takes=lambda: 0, asked={"on": False}, note={})

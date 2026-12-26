@@ -69,6 +69,9 @@ class Lab(Watching):
         self.watches: dict[int, float] = {}
         self.films: dict = {}
         self.seen: dict[int, dict] = {}
+        self.pace: tuple[float, dict] = (0.0, {})
+        self.others: tuple = (None, 0.0, [])
+        self.moving = time.time()
         for at, law in enumerate(laws.BUILT_IN):
             self.store.do("INSERT INTO laws (id, at, law) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET at=excluded.at, law=excluded.law", law["id"], at, json.dumps(law))
         marks = ", ".join("?" for _law in laws.RETIRED)
@@ -190,7 +193,7 @@ class Lab(Watching):
         rows.sort(key=lambda row: (row[8], row[2]))
         asked = {"laws": names, "sizes": sizes, "first_seed": first, "seeds": count, "start": start, "engine": engine, "sweeps": {str(n): limits.get(n, 0) for n in sizes}, "seconds": seconds, "until": until}
         made = self.store.add_batch(asked, rows)
-        self.paused = False
+        self._go_on()
         return made
 
     def stop(self, given: dict) -> dict:
@@ -204,7 +207,7 @@ class Lab(Watching):
                     self._stop_run(one.get("run"), "queued")
                 return {"paused": True}
             if what == "go":
-                self.paused = False
+                self._go_on()
                 return {"paused": False}
             where, values = {"all": ("1=1", ()), "batch": ("batch=?", (int(given.get("id") or 0),)), "run": ("id=?", (int(given.get("id") or 0),))}[what]
             let_go = self.store.do(f"UPDATE runs SET status='cancelled' WHERE status='queued' AND {where}", *values)
@@ -212,6 +215,11 @@ class Lab(Watching):
                 self._stop_run(row["id"], "cancelled")
                 let_go += 1
             return {"let_go": let_go}
+
+    def _go_on(self) -> None:
+        if self.paused:
+            self.moving = time.time()
+        self.paused = False
 
     def _stop_run(self, run: int | None, then: str) -> None:
         if run is not None:
