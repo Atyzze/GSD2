@@ -80,7 +80,7 @@ The study checks this on your machine, at three sizes:
 - **Sweeps to the final state** is the mean: all sweeps the seeds of a setting spent, divided by the sheets they made. A seed may use a fixed amount of work, some thirty times what most need. "Every seed" means every seed within that budget.
 - **The final state** is the first perfect sheet: every node with four links, every link in exactly two squares, every piece a torus or Klein bottle by GSD's own sheet reader. It is found to the move, and there the trial ends.
 - **Only ratios count.** Square, overlap and anchor all doubled is exactly half the temperature, so one of the four numbers is always redundant. Where terms are searched together, the overlap is the unit.
-- **The engines** are GSD's, called directly (`lab/trial.py`), with the same moves at the same chances. A cooling is a staircase of 24 short stretches at a fixed temperature. GSD uses its fastest engine for this law only from β 3.75 up; the lab uses it at any temperature, after `tools/check_draws.py` found the chance of every move the same as in GSD's reference engine. These trials use random numbers of their own, so a seed here is not the run of the same seed on the Compare page.
+- **The engines** are GSD's, called directly (`lab/trial.py`), with the same moves at the same chances. A cooling is a staircase of 24 short stretches at a fixed temperature. GSD uses its sampler for this law only from β 3.75 up; the lab uses it at any temperature (the older of the two samplers, `babe_draws`, so that a trial begun before build 7 stays the same trial), after `tools/check_draws.py` found the chance of every move the same as in GSD's reference engine. These trials use random numbers of their own, so a seed here is not the run of the same seed on the Compare page.
 
 ## Custom Hamiltonian
 
@@ -115,7 +115,7 @@ These five come with the lab. The energy of all is `anchor (d-k)^2 - square [ind
 
 ## What a run is
 
-1. GSD's `one_shot.run_one_shot`, under study 204's policy for that size (`lab/policies.json`, written by GSD's own `one_shot_policy`), with its quiet phase `gsd-quiet-phase-3`: a plain engine for the first 1,000 sweeps, then the engine without refused moves that fits.
+1. GSD's `one_shot.run_one_shot`, under study 204's policy for that size (`lab/policies.json`, written by GSD's own `one_shot_policy`), but for one thing: the engines. The lab uses GSD's newest setting for them, `gsd-quiet-phase-5`. Under a law and a temperature its fastest engines cover (squares 6 to overlap 1, β 3.75 or more: degree 3, 4 and 5), a run is made without its refused moves from the first move on: by the Sampler, and by Sheet or Tally where the Sampler would try too often in vain. Other laws (degree 6, and "colder with size" at N = 64) begin with a plain engine for 1,000 sweeps and go on with Sheet or Quiet. The Engines page says what each engine is made of, what it is good and bad at, and lets you race them on your machine. A run that a build before 7 left half done goes on from its move with these engines too. The same seed gives another run than under those builds, at the same chances.
 2. There is no sweep limit. **A run ends on the very move that reaches the lowest energy any graph can have under its law**, and that graph is the one that is read and named. The lab sees every accepted move, between GSD and its engines (`Floor` in `lab/film.py`), without changing GSD's code. What the shape would do if the run went on is not computed. "By GSD's own rule" on the Run page brings back GSD's way, which rests there a while, and "Set limits" adds a limit in sweeps or seconds. The one ceiling left is the engines' own move counter, 2^52 moves (7e13 sweeps at N=64).
 3. GSD's four dimension probes, its sheet reader and its curvature probe read the last graph.
 
@@ -137,6 +137,7 @@ python3 tools/vendor_gsd.py --card ~/path/to/GSD   # the law card alone
 python3 tools/check_vendored.py                    # are gsd/ and web/card/ still what was copied?
 uv run python tools/check_custom.py                # are custom laws GSD's own, and run at the temperature of their size?
 uv run python tools/check_draws.py                 # are the engines under the Optimizations page exact?
+uv run python tools/check_runs.py                  # does a run on the Compare page, its film and its end hold, change by change? (some three minutes)
 ```
 
 ## Files

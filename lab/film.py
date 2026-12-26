@@ -1,8 +1,9 @@
 """The film of a run: its graph from the empty start to where it is now, one frame for each step of a scale of sweeps that grows by a fixed ratio.
 
-Filming changes no move. The first 1,000 sweeps are made by one of GSD's plain engines, which gives its graph back only at the end of a
-stretch, so the stretch is cut into shorter ones there, as GSD itself cuts stretches at its looks. After that the graph is taken where GSD
-records a point anyway. A film is a file that only grows: a header, then frames, each one what came and went since the one before.
+Filming changes no move. Where the engines without refused moves make a run from its first move on, each call of one gives every change it made,
+so a frame is the graph at exactly its move. Where one of GSD's plain engines makes the first 1,000 sweeps, it gives its graph back only at the
+end of a stretch, so the stretch is cut into shorter ones there, as GSD itself cuts stretches at its looks; after that the graph is taken where
+GSD records a point anyway. A film is a file that only grows: a header, then frames, each one what came and went since the one before.
 
 It is also here, between GSD and its engines, that a run is stopped on the very move that reaches the lowest energy of its law: `Floor`.
 """
@@ -21,7 +22,7 @@ from . import laws  # noqa: F401  (puts gsd/ on the path)
 from . import leaning
 from graph_scale_dynamics.engine import engine as E
 from graph_scale_dynamics.research import babe_draws
-from graph_scale_dynamics.services.worker import drawn_stretches, quiet_engines, quiet_phase as P
+from graph_scale_dynamics.services.worker import drawn_at_every_size, drawn_stretches, quiet_engines, quiet_phase as P
 
 HEAD, FRAME = struct.Struct("<4sII"), struct.Struct("<dfBBHII")  # GF2, nodes, links' width; sweeps, energy a node, share right (0-255), length of the name, pieces, came, went
 MARK = b"GF2\n"
@@ -128,11 +129,37 @@ class AtTheFloor(Exception):
 class Floor:
     """Looks at every accepted move of the engines that make no refused one, and at each cut of the plain ones."""
 
+    CALLS_KEPT = 4  # GSD goes back by one call at most: past the last point it recorded it makes the same moves again
+
     def __init__(self):
         self.level = None
 
     def set(self, level: float | None, spec: dict | None = None) -> None:
-        self.level, self.spec, self.changes, self.rows = level, spec, 0, []
+        self.level, self.spec = level, spec
+        self.saved()
+
+    def saved(self) -> None:
+        """GSD has just saved the run: what the lab counts and keeps of it begins anew here."""
+        self.rows, self.calls, self.before = [], [], 0
+
+    @property
+    def changes(self) -> int:
+        """The moves accepted since the run was last saved."""
+        return self.before + sum(len(whens) for whens in self.calls)
+
+    def made(self, last, whens) -> None:
+        """What one call made, going on from the move `last`. Moves that were made before from there on are made again, not once more."""
+        if self.level is None:
+            return
+        last, whens = float(last or 0), np.asarray(whens, dtype=float)
+        while self.calls and self.calls[-1][0] > last:
+            self.calls.pop()
+        if self.calls:
+            self.calls[-1] = self.calls[-1][self.calls[-1] <= last]
+        if len(whens):
+            self.calls.append(whens)
+        while len(self.calls) > self.CALLS_KEPT:
+            self.before += len(self.calls.pop(0))
 
     def met(self, energy: float) -> bool:
         return self.level is not None and energy <= self.level + 1e-6 * max(1.0, abs(self.level))
@@ -152,7 +179,6 @@ class Floor:
         if energy is None or not len(prices):
             return None
         there = np.flatnonzero(energy + np.cumsum(np.asarray(prices, dtype=float)) <= self.level + 1e-6 * max(1.0, abs(self.level)))
-        self.changes += int(there[0]) + 1 if len(there) else len(prices)
         return int(there[0]) if len(there) else None
 
 
@@ -163,7 +189,7 @@ class Camera:
     """One a worker's process. `roll` before a run, `cut` after it."""
 
     def __init__(self):
-        self.on = False
+        self.on = self.each_call = False  # each_call: the frames are taken from what each call of an engine gives, not where GSD records a point
         self.watched = self.file = self.teller = None
         self.told = 0.0
 
@@ -217,6 +243,28 @@ class Camera:
         self.last = moves
         while self.next <= moves:
             self.next = next(self.marks)
+
+    def through(self, spec: dict, edges, energy: float | None, whens, prices, who, reach: float) -> None:
+        """One call of an engine that gives every change it made: from these edges on, as far as the move `reach`."""
+        if not self.on or not self.each_call or self.next > reach and (self.teller is None or time.monotonic() - self.told < LOOK_EVERY):
+            return
+        held, done = P.Edges(self.n, drawn_stretches.pairs(edges)), 0
+        energy = float(E.configuration_energy(spec, self.n, held.listed)) if energy is None else energy
+
+        def on_to(to: int) -> None:
+            nonlocal done, energy
+            for kind, a, b, c, d in who[done:to]:
+                held.change(P.Q.KINDS[kind], a, b, c, d)
+            energy += float(np.sum(prices[done:to]))
+            done = to
+        while self.next <= reach:
+            at = self.next
+            on_to(int(np.searchsorted(whens, at, side="right")))
+            self.shot(at, held.listed, energy)
+            if self.next <= at:
+                break
+        on_to(len(whens))
+        self.tell(int(whens[-1]) if len(whens) else int(self.last), held.listed, energy)
 
     def tell(self, moves: int, edges, energy: float) -> None:
         """Every few seconds, what the graph looks like now."""
@@ -296,6 +344,28 @@ class Filmed:
                 yield at
 
 
+class FromTheFirstMove(drawn_at_every_size.AtEverySize):
+    """GSD's newest setting: where the fastest engines cover the law, a run is made without its refused moves from the first move on, and only else by a plain engine first."""
+
+    def _stretch(self, *given, **more):
+        CAMERA.each_call = True
+        try:
+            return super()._stretch(*given, **more)
+        finally:
+            CAMERA.each_call = False
+
+
+def _kept_point(own):
+    def point(spec, n, move, row, degrees, energy, *more):
+        if FLOOR.level is not None:
+            FLOOR.rows.append({"move": int(move), "energy": float(energy), "mean_degree": 2.0 * int(row["edges"]) / int(n)})
+        return own(spec, n, move, row, degrees, energy, *more)
+    return point
+
+
+drawn_at_every_size.point = _kept_point(drawn_at_every_size.point)
+
+
 def _point(own):
     def point(self, move, edges, energy, counts, before):
         if CAMERA.due(int(move) + 1):
@@ -318,14 +388,17 @@ def _seen_lists(make):
     def run(spec, n, edges, key, *, stop_file=None, seconds, **more):
         # GSD's engines look for the stop file a while into a call. A graph that flickers makes its 16,384 changes sooner than that, call after call, and is deaf to it: look before each call too.
         if stop_file is not None and last["contract"] is not None and os.path.exists(stop_file):
-            return {"contract": last["contract"], "log": [], "ended": "stopped"}
+            return {"contract": last["contract"], "log": [], "ended": "stopped", "events": 0, "edges": edges, "last": more.get("last") or 0}
         eyes = CAMERA.on and CAMERA.watching()
         energy = FLOOR.stands(n, edges, more.get("last"))
         made = make(spec, n, edges, key, stop_file=stop_file, seconds=min(seconds, LIVE_CALL) if eyes else seconds, **more)
         last["contract"] = made["contract"]
         there = FLOOR.first(energy, [change for _when, change, _what in made["log"]])
-        if there is not None:
-            made = dict(made, log=made["log"][:there + 1], ended="events")
+        if there is not None:  # the same call once more, to that move
+            made = dict(make(spec, n, edges, key, stop_file=stop_file, seconds=math.inf, **{**more, "moves_to": float(made["log"][there][0])}), ended="events")
+        whens = np.array([when for when, _change, _what in made["log"]], dtype=float)
+        FLOOR.made(more.get("last"), whens)
+        CAMERA.through(spec, edges, energy, whens, [change for _when, change, _what in made["log"]], [what for _when, _change, what in made["log"]], _reach(made, more))
         if eyes and made["log"] and time.monotonic() - CAMERA.shown > LIVE_EVERY:
             now = P.Edges(n, edges)
             for _when, _change, (kind, a, b, c, d) in made["log"]:
@@ -333,6 +406,11 @@ def _seen_lists(make):
             CAMERA.show(float(made["log"][-1][0]), now.listed)
         return made
     return run
+
+
+def _reach(made: dict, given: dict) -> float:
+    """As far as a call tells what the graph was."""
+    return float(given["moves_to"]) if made["ended"] in ("target", "at_rest") else float(made["last"])
 
 
 quiet_engines.run = _seen_lists(quiet_engines.run)
@@ -348,6 +426,8 @@ def _seen_draws(make):
         there = FLOOR.first(energy, made["arrays"][1])
         if there is not None:  # the same call once more, to that move
             made = dict(make(spec, n, edges, key, **{**more, "moves_to": float(made["arrays"][0][there])}), ended="events")
+        FLOOR.made(more.get("last"), made["arrays"][0])
+        CAMERA.through(spec, edges, energy, *made["arrays"][:2], made["who"].tolist() if CAMERA.each_call else (), _reach(made, more))
         if not eyes:
             return made
         if made.get("events") and time.monotonic() - CAMERA.shown > LIVE_EVERY:
@@ -357,4 +437,4 @@ def _seen_draws(make):
 
 
 babe_draws.run = _seen_draws(babe_draws.run)
-assert drawn_stretches.D is babe_draws and math.isfinite(FIRST)
+assert drawn_stretches.D is drawn_at_every_size.D is drawn_at_every_size.L.D is babe_draws and drawn_at_every_size.quiet_engines is quiet_engines and math.isfinite(FIRST)

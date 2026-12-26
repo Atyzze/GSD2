@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
 import time
 
 import numpy as np
@@ -10,8 +11,8 @@ from graph_scale_dynamics.engine import engine as E
 from graph_scale_dynamics.research import quiet_moves as Q
 from graph_scale_dynamics.services.worker import quiet_engines
 
-KEY, CONTRACT, SOONER, DRAWN = "quiet_phase", "gsd-quiet-phase-1", "gsd-quiet-phase-2", "gsd-quiet-phase-3"
-CONTRACTS = (CONTRACT, SOONER, DRAWN)
+KEY, CONTRACT, SOONER, DRAWN, EVERY_SIZE, SETTLED = "quiet_phase", "gsd-quiet-phase-1", "gsd-quiet-phase-2", "gsd-quiet-phase-3", "gsd-quiet-phase-4", "gsd-quiet-phase-5"
+CONTRACTS = (CONTRACT, SOONER, DRAWN, EVERY_SIZE, SETTLED)
 LARGEST = 1024
 FROM_SWEEPS, LOOKS_A_DOUBLING = 1000, 8
 FEWEST_TRIES, SQUARE_TRIES, OTHER_TRIES = 40, 8, 1
@@ -24,7 +25,8 @@ SINCE, STANDS = "quiet_since", "quiet_stands"
 RECORDED, FROM_SWEEP = "quiet", "quiet_from_sweep"
 REPORT_KEY, REPORT_CONTRACT = "run_report", "gsd-run-report-1"
 LOWEST_KEY = "lowest_by"
-REPORT, EFFORT = "report", "effort"
+REPORT, EFFORT, COURSE = "report", "effort", "course"
+NAMES = {"gsd-quiet-moves-2": "quiet", "gsd-sheet-moves-1": "sheet", "gsd-babe-moves-1": "babe", "gsd-babe-draws-1": "babe draws", "gsd-babe-late-1": "babe late"}
 SAME_ENERGY = 1e-9
 PARTS = ("add", "delete", "swap", "made", "near_add", "near_delete", "near_none")
 SAID = (f"from {FROM_SWEEPS:,} sweeps on, eight times in every doubling of a run, the chance that its next move is taken is worked out from its graph; where the study's engine would refuse more moves before the next one than "
@@ -33,7 +35,7 @@ SAID = (f"from {FROM_SWEEPS:,} sweeps on, eight times in every doubling of a run
         f"keyed by the state of the run's own source. The looks stand at sweeps fixed beforehand, so a run stopped, saved or filmed is the same run. For graphs to {LARGEST:,} nodes. And no run ends for having stood still "
         f"while its graph can still move and stands above the lowest energy of its law: it goes on, to {LONGEST:.0e} moves at the most, as its refused moves cost nothing. {SOONER} is the same but for what a change is taken to be worth, since "
         f"the sheet engine makes one at far less: {SOON_TRIES} tries a node, or a try a node for every {SOON_NODES} nodes, whichever is more, to {SOON_TO} nodes, and {SOON_LARGER} above, for a graph of mean degree {SOON_DEGREE:g} at the most ({SOON_DEGREE_OVERLAP:g} "
-        f"where the law counts the overlap of squares); denser ones as before. And below {PROBED_FROM} nodes, where no probe gives a number, a run is not probed along its way. {DRAWN} is the second, and for graphs from 256 nodes on of the laws the babe engines cover what services/worker/drawn_stretches.py says of itself, to 32,768 nodes")
+        f"where the law counts the overlap of squares); denser ones as before. And below {PROBED_FROM} nodes, where no probe gives a number, a run is not probed along its way. {DRAWN} is the second, and for graphs from 256 nodes on of the laws the babe engines cover what services/worker/drawn_stretches.py says of itself, to 32,768 nodes. {EVERY_SIZE} and {SETTLED} are what services/worker/drawn_at_every_size.py says of itself")
 
 
 def asked(one_shot: dict | None) -> bool:
@@ -54,7 +56,7 @@ def of_limits(spec: dict | None) -> dict:
 
 
 def without_probes_none_reads(spec: dict | None, n: int) -> dict:
-    return {"probe_share_along": 0.0} if of_limits(spec).get(KEY) in (SOONER, DRAWN) and int(n) < PROBED_FROM else {}
+    return {"probe_share_along": 0.0} if of_limits(spec).get(KEY) in (SOONER, DRAWN, EVERY_SIZE, SETTLED) and int(n) < PROBED_FROM else {}
 
 
 def problems(limits: dict) -> list[str]:
@@ -80,6 +82,25 @@ class Effort:
     def begin(self, held: dict | None = None) -> None:
         self.before, self.since = float((held or {}).get("cpu_seconds") or 0.0), time.process_time()
         self.quiet = {str(name): dict(row) for name, row in ((held or {}).get("quiet") or {}).items()}
+        self.course = [dict(one) for one in (held or {}).get(COURSE) or []]
+        self.parts = [[] for _ in self.course]
+
+    def went(self, by: str, n: int, at: int, done: int, changes: int, seconds: float) -> None:
+        begun, ended = round(at / n, 6), round(done / n, 6)
+        if ended <= begun:
+            return
+        while self.course and self.course[-1]["from"] >= begun:
+            self.course.pop()
+            self.parts.pop()
+        while self.course and self.course[-1]["to"] > begun and self.parts[-1]:
+            was, its_changes, its_seconds = self.parts[-1].pop()
+            self.course[-1].update(to=was, changes=self.course[-1]["changes"] - its_changes, seconds=round(self.course[-1]["seconds"] - its_seconds, 3))
+        if not self.course or self.course[-1]["by"] != by or self.course[-1]["to"] != begun:
+            self.course.append({"by": by, "from": begun, "to": begun, "changes": 0, "seconds": 0.0})
+            self.parts.append([])
+        last = self.course[-1]
+        self.parts[-1].append((begun, int(changes), seconds))
+        last.update(to=ended, changes=last["changes"] + int(changes), seconds=round(last["seconds"] + seconds, 3))
 
     def add(self, name: str, **more) -> None:
         held = self.quiet.setdefault(name, {})
@@ -88,10 +109,14 @@ class Effort:
 
     def said(self) -> dict:
         why = quiet_engines.left()
-        return {**({} if why is None else {"left_out": why}), "cpu_seconds": round(self.before + time.process_time() - self.since, 3), "quiet": {name: {key: round(value, 3) for key, value in row.items()} for name, row in sorted(self.quiet.items())}}
+        return {**({} if why is None else {"left_out": why}), "cpu_seconds": round(self.before + time.process_time() - self.since, 3), "quiet": {name: {key: round(value, 3) for key, value in row.items()} for name, row in sorted(self.quiet.items())}, **({COURSE: [dict(one) for one in self.course]} if self.course else {})}
 
 
 SPENT = Effort()
+
+
+def reached(ended: dict | None, to: int) -> int:
+    return int(to) if ended is None or ended.get("at_move") is None else int(ended["at_move"]) + 1
 
 
 def made_with(contract: str) -> str:
@@ -131,6 +156,9 @@ def is_quiet(chance: float, tries: float) -> bool:
 
 
 def drawn(spec: dict, n: int, contract: str) -> bool:
+    if contract in (EVERY_SIZE, SETTLED):
+        from graph_scale_dynamics.services.worker import drawn_at_every_size
+        return drawn_at_every_size.covers(spec, n)
     if contract != DRAWN:
         return False
     from graph_scale_dynamics.services.worker import drawn_stretches
@@ -272,8 +300,8 @@ class Course:
 
 
 class QuietPhase:
-    def __init__(self, runner, contract: str = CONTRACT):
-        self.runner, self.contract = runner, contract
+    def __init__(self, runner, contract: str = CONTRACT, name: str = "engine"):
+        self.runner, self.contract, self.name = runner, contract, name
 
     def __getattr__(self, name):
         return getattr(self.__dict__["runner"], name)
@@ -282,9 +310,12 @@ class QuietPhase:
                  enforce_limits=False, segment_start=None, stop_file=None, accounting=None, work_room=None, work_weights=None):
         begin, total, start = start_move if segment_start is None else int(segment_start), int(ctx.total_moves), int(start_move)
         if start >= total or not covers(ctx, self.contract):
-            return self.runner(ctx, rng, state, energy, points, start_move=start_move, attempted=attempted, proposed=proposed, accepted=accepted, trajectory=trajectory, late_change=late_change,
+            clock, was = time.process_time(), sum(E._counter(accepted).values())
+            made = self.runner(ctx, rng, state, energy, points, start_move=start_move, attempted=attempted, proposed=proposed, accepted=accepted, trajectory=trajectory, late_change=late_change,
                                peak_edge_count=peak_edge_count, late_from_move=late_from_move, enforce_limits=enforce_limits, segment_start=segment_start, stop_file=stop_file, accounting=accounting,
                                **({} if work_room is None else {"work_room": work_room, "work_weights": work_weights}))
+            SPENT.went(self.name, int(ctx.n), start, reached(made[-1], total), sum(E._counter(made[5]).values()) - was, time.process_time() - clock)
+            return made
         acc = accounting if accounting is not None else E.new_accounting()
         late_from = begin + (E.ACCOUNTING_LATE_QUARTERS * (total - begin)) // 4
         if start == begin or acc["late"].get("from_move") != late_from:
@@ -357,6 +388,7 @@ class QuietPhase:
 
     def _by_the_engine(self, part: dict, *, ctx, rng, held, from_, at, to, points, stop_file, enforce_limits, arm, work_room, work_weights):
         whole, ctx.total_moves = ctx.total_moves, to
+        clock, was = time.process_time(), sum(held["accepted"].values())
         try:
             state, energy, trajectory, attempted, proposed, accepted, late_change, peak, ended = self.runner(
                 ctx, rng, held["state"], held["energy"], points, start_move=at, segment_start=from_, attempted=held["attempted"], proposed=held["proposed"], accepted=held["accepted"], trajectory=held["trajectory"],
@@ -367,11 +399,12 @@ class QuietPhase:
         if ended is not None and ended.get("reason") == "work_budget":
             ended = dict(ended, units=int(ended["units"]) + held["spent"])
         held["spent"] += 0 if work_room is None else E.units_of_an_accounting(part, work_weights)
-        held.update(state=state, energy=energy, trajectory=trajectory, attempted=attempted, proposed=proposed, accepted=accepted, late_change=late_change, peak=peak)
+        held.update(state=state, energy=energy, trajectory=trajectory, attempted=attempted, proposed=proposed, accepted=E._counter(accepted), late_change=late_change, peak=peak)
+        SPENT.went(self.name, int(ctx.n), at, reached(ended, to), sum(held["accepted"].values()) - was, time.process_time() - clock)
         return ended, None
 
     def _without_refusals(self, part: dict, stands: dict, *, ctx, rng, held, from_, at, to, points, stop_file, enforce_limits, arm, work_room, work_weights):
-        n, spec, key = int(ctx.n), ctx.candidate_spec, key_of(rng)
+        n, spec, key, clock, engine = int(ctx.n), ctx.candidate_spec, key_of(rng), time.process_time(), None
         course = Course(ctx, self.runner, held["trajectory"], stop_file)
         edges, energy = Edges(n, held["state"].edge_list), held["energy"]
         cap = math.floor(float(ctx.mean_degree_cap) * n / 2.0) if enforce_limits and ctx.mean_degree_cap is not None else None
@@ -405,9 +438,13 @@ class QuietPhase:
 
         mark, changed = mark_after(at), True
         while ended is None and mark < to and not over_to_draws:
+            if stop_file is not None and os.path.exists(stop_file):
+                ended = {"reason": "stop_requested", "at_move": kept["move"]}
+                break
             begun = time.process_time()
             made = quiet_engines.run(spec, n, edges.listed, key, moves_to=float(to), last=float(last), most=AT_A_TIME, most_edges=cap, seconds=SECONDS_AT_A_TIME, stop_file=stop_file, log=True)
-            SPENT.add(made_with(made["contract"]), changes=len(made["log"]), changing_seconds=time.process_time() - begun)
+            engine = made["contract"]
+            SPENT.add(made_with(engine), changes=len(made["log"]), changing_seconds=time.process_time() - begun)
             for when, change, (kind, a, b, c, d) in made["log"]:
                 while mark < to and mark + 1 < when:
                     recorded(mark, changed)
@@ -445,6 +482,7 @@ class QuietPhase:
         self._counted(part, stands["shares"], stands["look"], at, done, taken)
         held["spent"] += 0 if work_room is None else int(work_weights[0]) * (done - at)
         now = set(kept["edges"])
+        SPENT.went(NAMES.get(engine, str(engine)), n, at, done, len(taken), time.process_time() - clock)
         held.update(state=course.state(kept["edges"], held["state"]), energy=kept["energy"], attempted=attempted, proposed=proposed, accepted=accepted, peak=kept["peak"],
                     late_change=None if reference is None else {"contract": E.LATE_CHANGE_CONTRACT, "from_move": int(late_from), "added": sorted(now - reference), "removed": sorted(reference - now)})
         return ended, dict(stands, at=done, last=kept["last"], **({} if weighed is None else {"listed": listed + kept["taken"], "by": weighed.BY_DRAWS if over_to_draws else weighed.BY_LISTS}))
@@ -467,8 +505,15 @@ class QuietPhase:
         part["parts"]["moves"] += done - at
 
 
+def phase_of(runner, contract: str, name: str = "engine"):
+    if contract not in (EVERY_SIZE, SETTLED):
+        return QuietPhase(runner, contract, name)
+    from graph_scale_dynamics.services.worker import drawn_at_every_size
+    return drawn_at_every_size.AtEverySize(runner, name, contract)
+
+
 def in_place_of(runner, one_shot: dict | None):
-    return QuietPhase(runner, one_shot[KEY]) if asked(one_shot) else runner
+    return phase_of(runner, one_shot[KEY]) if asked(one_shot) else runner
 
 
 def over(name: str, contract: str = CONTRACT):
@@ -477,7 +522,7 @@ def over(name: str, contract: str = CONTRACT):
     runner, draws = R.runner_of(name)
 
     def run_simulation(candidate_spec: dict, n: int, seed: int, **given) -> dict:
-        return E.run_simulation(candidate_spec, n, seed, chain_runner=random_sources.runner_for(seed, QuietPhase(runner, contract), draws, name), **given)
+        return E.run_simulation(candidate_spec, n, seed, chain_runner=random_sources.runner_for(seed, phase_of(runner, contract, name), draws, name), **given)
     return run_simulation
 
 
@@ -491,6 +536,9 @@ def stands_still(envelope: dict, spec: dict, one_shot: dict) -> bool:
     lowest = settled.lowest_of(spec, n)
     if lowest is not None and float(chain["energy"]) <= lowest + settled.SAME * max(1.0, abs(lowest)):
         return False
+    if one_shot.get(KEY) in (EVERY_SIZE, SETTLED) and larger:
+        from graph_scale_dynamics.services.worker import drawn_at_every_size
+        return drawn_at_every_size.can_move(spec, n, chain["edge_list"])
     return quiet_engines.chance(spec, n, chain["edge_list"], enough=math.inf)[0] > 0
 
 
@@ -550,4 +598,4 @@ def simulate_of(name: str, one_shot: dict | None, plain=None):
     return over(name, one_shot[KEY]) if asked(one_shot) else plain or R.simulate_of(name)
 
 
-__all__ = ["CONTRACT", "CONTRACTS", "SOONER", "without_probes_none_reads", "DRAWN", "drawn", "made_of_swaps", "in_place_of", "worth_a_change", "EFFORT", "Effort", "FROM_SWEEPS", "LOWEST_KEY", "REPORT", "REPORT_CONTRACT", "REPORT_KEY", "SPENT", "lowest_as_asked", "made_with", "report", "reports", "there_from", "KEY", "LARGEST", "LONGEST", "QuietPhase", "SAID", "SINCE", "STANDS", "asked", "FROM_SWEEP", "RECORDED", "covers", "is_quiet", "key_of", "looks", "of_limits", "over", "problems", "said_of", "shares_of", "simulate_of", "stands_still", "to_its_end", "stretch_from", "tries_a_change", "tries_of"]
+__all__ = ["CONTRACT", "CONTRACTS", "SOONER", "without_probes_none_reads", "DRAWN", "EVERY_SIZE", "SETTLED", "drawn", "phase_of", "made_of_swaps", "in_place_of", "worth_a_change", "EFFORT", "Effort", "FROM_SWEEPS", "LOWEST_KEY", "COURSE", "NAMES", "REPORT", "REPORT_CONTRACT", "REPORT_KEY", "SPENT", "lowest_as_asked", "made_with", "report", "reports", "there_from", "KEY", "LARGEST", "LONGEST", "QuietPhase", "SAID", "SINCE", "STANDS", "asked", "FROM_SWEEP", "RECORDED", "covers", "is_quiet", "key_of", "looks", "of_limits", "over", "problems", "said_of", "shares_of", "simulate_of", "stands_still", "to_its_end", "stretch_from", "tries_a_change", "tries_of"]

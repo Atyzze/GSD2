@@ -19,7 +19,7 @@ BY, BY_DRAWS, BY_LISTS = "by", "draws", "lists"
 STEP = np.array([1 if name.startswith("added") else -1 if name.startswith("deleted") else 0 for name in D.KINDS])
 OF_KIND = np.array([0 if name.startswith("added") else 1 if name.startswith("deleted") else 2 for name in D.KINDS])
 SAID = (f"for graphs of {LEAST} to {LARGEST:,} nodes, a run of a law the babe engines cover is made without its refused moves from its first look on, whatever they cost. At each look it is told which engine goes on: the one that draws its moves with random numbers "
-        f"of its own (research/babe_draws.py) while it draws no more than {DRAWS_A_CHANGE:,} moves for each it takes, else the one that weighs every change (research/babe_moves.py, or the sheet engine to 256 nodes), which is dearer a change and never draws in vain; that one's graph is weighed again after every {WEIGHED_AGAIN:,} changes, and goes over to the first at once where it pays. Both take every move at the study's engine's own chance")
+        f"of its own (research/babe_draws.py) while it draws no more than {DRAWS_A_CHANGE:,} moves for each it takes, else the one that weighs every change (research/babe_moves.py), which is dearer a change and never draws in vain; that one's graph is weighed again after every {WEIGHED_AGAIN:,} changes, and goes over to the first at once where it pays. Both take every move at the study's engine's own chance")
 
 
 def covers(spec: dict, n: int) -> bool:
@@ -80,7 +80,7 @@ def pairs(edges) -> list[tuple[int, int]]:
 
 def stretch(phase, part: dict, stands: dict, *, ctx, rng, held, from_, at, to, points, stop_file, enforce_limits, arm, work_room=None, work_weights=None):
     n, spec, key = int(ctx.n), ctx.candidate_spec, P.key_of(rng)
-    course = P.Course(ctx, phase.runner, held["trajectory"], stop_file)
+    course, clock = P.Course(ctx, phase.runner, held["trajectory"], stop_file), time.process_time()
     energy, last, peak = held["energy"], int(stands["last"]), held["peak"]
     cap = math.floor(float(ctx.mean_degree_cap) * n / 2.0) if enforce_limits and ctx.mean_degree_cap is not None else None
     listed = pairs(held["state"].edge_list)
@@ -142,6 +142,7 @@ def stretch(phase, part: dict, stands: dict, *, ctx, rng, held, from_, at, to, p
     held["spent"] = held["spent"] if work_room is None else spent(kept["move"])
     whole.counted(part, stands["shares"], stands["look"], at, done)
     now = set(kept["edges"])
+    P.SPENT.went(P.NAMES[D.CONTRACT], n, at, done, whole.changes, time.process_time() - clock)
     held.update(state=course.state(kept["edges"], held["state"]), energy=kept["energy"], attempted=attempted, proposed=proposed, accepted=accepted, peak=kept["peak"],
                 late_change=None if reference is None else {"contract": E.LATE_CHANGE_CONTRACT, "from_move": int(late_from), "added": sorted(now - reference), "removed": sorted(reference - now)})
     return ended, dict(stands, at=done, last=kept["last"]), ended is None and done < to

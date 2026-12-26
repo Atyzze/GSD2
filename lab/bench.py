@@ -10,18 +10,20 @@ import sys
 import time
 
 from . import laws, runner
-from graph_scale_dynamics.research import babe_draws, babe_moves, quiet_moves, sheet_moves
-from graph_scale_dynamics.services.worker import engine_registry as R
+from graph_scale_dynamics.research import quiet_moves
+from graph_scale_dynamics.services.worker import drawn_at_every_size, engine_registry as R
 
 AGES = (1000, 64000)
+SETTLED, SETTLED_TO = 4096000, 1024  # a third graph, long settled: for laws the fastest engines cover, which alone get there soon, to so many nodes
 SECONDS = 1.0
 FEW, MOST = 24, 1000
-QUIET = {"quiet_moves": (quiet_moves, 1024), "sheet_moves": (sheet_moves, None), "babe_moves": (babe_moves, None), "babe_draws": (babe_draws, None)}
+QUIET_TO = {"quiet_moves": 1024}
+OWN_NUMBERS = "sampler"  # its random numbers are its own, so its graph is its own too
 SLOW = {"python": 60_000}
 
 
 def aged(law: dict, n: int, seed: int, sweeps: int) -> list[tuple[int, int]]:
-    """The graph of a law's own run from empty after so many sweeps, made as study 204 makes it."""
+    """The graph of a law's own run from empty after so many sweeps, on the fastest engines."""
     simulate, policy = runner.simulate_with("auto", runner.policy_of(n, "empty"))
     found = simulate(laws.spec(law), n, seed, record_points=2, target_sweeps=sweeps, mean_degree_cap=policy["mean_degree_cap"], only="empty")
     [chain] = found["sampling_checkpoint"]["chains"]
@@ -57,7 +59,7 @@ def race(asked: list[dict], sizes, tell, *, seed: int = 7, ages=AGES) -> None:
         for n in sizes:
             law = laws.at_size(given, n)
             spec = laws.spec(law)
-            for age in ages:
+            for age in (*ages, *((SETTLED,) if n <= SETTLED_TO and drawn_at_every_size.covers(spec, n) else ())):
                 edges = aged(law, n, seed, age)
                 base = {"law": law["id"], "n": n, "age": age}
                 graphs: dict = {}
@@ -76,25 +78,25 @@ def race(asked: list[dict], sizes, tell, *, seed: int = 7, ages=AGES) -> None:
                             graphs[made["tries"]] = beside = made["graph"]
                     tell(dict(base, engine=name, kind="every try", tries=made["tries"], seconds=round(made["seconds"], 5), changes=made["changes"], a_second=made["tries"] / max(1e-9, made["seconds"]), same=made["graph"] == beside))
                 known, stretch = None, None
-                for name, (module, to) in QUIET.items():
-                    if (to and n > to) or not (module.covers(spec) if module is quiet_moves else module.covers(spec, n)):
+                for name, module in runner.skipping().items():
+                    if n > QUIET_TO.get(name, n) or not (module.covers(spec) if module is quiet_moves else module.covers(spec, n)):
                         continue
                     try:
                         module.run(spec, n, edges, seed, moves_to=1e300, most=1, seconds=5.0)
                         short = no_refused(module, law, n, seed, edges, FEW)
-                        if module is not babe_draws:
+                        if name != OWN_NUMBERS:
                             known = known or short["graph"]
                             stretch = stretch or short["tries"] / max(1, short["changes"])
                         elif stretch is None:
                             stretch = short["tries"] / max(1, short["changes"])
-                        most = FEW if short["seconds"] > SECONDS else MOST
+                        most = FEW if short["seconds"] > SECONDS else max(FEW, min(MOST, int(4 * SECONDS * short["changes"] / max(1e-9, short["seconds"]))))
                         made = short if most == FEW else no_refused(module, law, n, seed, edges, most, SECONDS)
                     except (RuntimeError, ArithmeticError, ValueError, OSError) as failed:
                         tell(dict(base, engine=name, kind="no refused move", error=str(failed)[:200]))
                         continue
                     a_change = made["seconds"] / max(1, made["changes"])
                     tell(dict(base, engine=name, kind="no refused move", seconds=round(made["seconds"], 6), changes=made["changes"], a_change=1e6 * a_change, tries_a_change=stretch,
-                              a_second=stretch / max(1e-12, a_change) if short["changes"] else None, same=None if module is babe_draws else short["graph"] == known, ended=made["ended"]))
+                              a_second=stretch / max(1e-12, a_change) if short["changes"] else None, same=None if name == OWN_NUMBERS else short["graph"] == known, ended=made["ended"]))
                     if hasattr(module, "let_go"):
                         module.let_go()
 

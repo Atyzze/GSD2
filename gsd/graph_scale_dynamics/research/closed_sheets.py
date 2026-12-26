@@ -1,17 +1,19 @@
 from __future__ import annotations
 
 from collections import deque
+from math import gcd
 
 CONTRACT = "gsd-closed-sheets-2"
 SQUARES, TRIANGLES = "squares", "triangles"
 FLAT_DEGREE = {SQUARES: 4, TRIANGLES: 6}
 NAMES = {(2, True): "sphere", (1, False): "projective plane", (0, True): "torus", (0, False): "Klein bottle"}
 LONG_FROM = 4.0
-READ_TO, LINKS_A_NODE_AT_MOST, PIECES_NAMED = 1024, 6, 8
+LINKS_A_NODE_AT_MOST, PIECES_NAMED = 6, 8
 A_PRIME = 2 ** 31 - 1
+STEPS, STILL = ((1, 0), (0, 1), (-1, 0), (0, -1)), (1, 0, 0, 1)
 SAID = ("a graph is a closed sheet of squares (or of triangles) where every link lies in exactly two of them and the faces round every node close into one ring: it then has two dimensions at every node, with no edge and no branch, "
         "whatever its size. Its nodes less its links plus its faces, and whether left stays left all the way round, say which closed sheet it is. A flat one, four links a node (six for triangles), is unrolled onto the plane: "
-        "the shortest way round it, in steps, is its width, and its nodes over that its length. It refuses one so narrow that a way round it is itself a square. Its Betti numbers count its pieces, its ways round that no faces fill, and the closed rooms its faces shut in: 1, 2, 1 for a torus, 1, 1, 0 for a Klein bottle, "
+        "the shortest way round it, in steps, is its width, and its nodes over that its length; one pass over the graph tells it, from the steps by which the plane comes back onto itself. It refuses one so narrow that a way round it is itself a square. Its Betti numbers count its pieces, its ways round that no faces fill, and the closed rooms its faces shut in: 1, 2, 1 for a torus, 1, 1, 0 for a Klein bottle, "
         "1, 0, 1 for a sphere (over the fractions, by a count modulo a prime of 31 bits). Of a graph that is no closed sheet `ending` says how far it is from one: the links that do not lie in exactly two faces, the nodes whose faces do not close into one ring, "
         "and the Betti numbers of the faces it has")
 
@@ -141,48 +143,100 @@ def betti(adj: list[set[int]], faces: list[tuple[int, ...]]) -> list[int]:
     return [len(parts), links - (len(adj) - len(parts)) - len(kept), len(faces) - len(kept)]
 
 
-def _unrolled(adj: list[set[int]], beside: list[dict[int, list[int]]]) -> list[tuple[int, int, int, int]]:
-    ring = []
-    for node, near in enumerate(adj):
-        right = min(near)
-        up, down = beside[node][right]
-        ring.append([right, up, next(iter(near - {right, up, down})), down])
-    place = [{other: at for at, other in enumerate(around)} for around in ring]
+def _unrolled(adj: list[set[int]], beside: list[dict[int, list[int]]]) -> set[tuple[int, ...]]:
+    ring: list[list[int] | None] = [None] * len(adj)
+
+    def round_(node: int) -> list[int]:
+        if ring[node] is None:
+            right = min(adj[node])
+            up, down = beside[node][right]
+            ring[node] = [right, up, next(iter(adj[node] - {right, up, down})), down]
+        return ring[node]
 
     def ahead(node: int, slot: int, turn: int) -> tuple[int, int, int]:
-        to, side = ring[node][slot % 4], ring[node][(slot + turn) % 4]
-        corner = next(other for other in beside[to][node] if other in adj[side])
-        slot = (place[to][node] + 2) % 4
-        return to, slot, 1 if (place[to][corner] - slot) % 4 == 1 else -1
+        here = round_(node)
+        to, side = here[slot % 4], here[(slot + turn) % 4]
+        there, corner = round_(to), next(other for other in beside[to][node] if other in adj[side])
+        slot = (there.index(node) + 2) % 4
+        return to, slot, 1 if (there.index(corner) - slot) % 4 == 1 else -1
 
-    def state(node: int, slot: int, turn: int) -> int:
-        return 8 * node + 2 * (slot % 4) + (turn > 0)
+    stands: list[tuple[int, int, int, int] | None] = [None] * len(adj)
+    stands[0] = (0, 0, 0, 1)
+    waiting, back = deque([0]), set()
+    while waiting:
+        node = waiting.popleft()
+        x, y, slot, turn = stands[node]
+        right, up, left, down = ahead(node, slot, turn), ahead(node, slot + turn, -turn), ahead(node, slot + 2, -turn), ahead(node, slot - turn, turn)
+        for (dx, dy), (to, its_slot, its_turn) in zip(STEPS, (right, (up[0], up[1] + up[2], -up[2]), (left[0], left[1] + 2, -left[2]), (down[0], down[1] + down[2], down[2])), strict=True):
+            at = (x + dx, y + dy, its_slot % 4, its_turn)
+            if stands[to] is None:
+                stands[to] = at
+                waiting.append(to)
+            elif stands[to] != at:
+                back.add(_carried(stands[to], at))
+    return back
 
-    out = []
-    for node in range(len(adj)):
-        for slot in range(4):
-            for turn in (-1, 1):
-                right, left, up, down = ahead(node, slot, turn), ahead(node, slot + 2, -turn), ahead(node, slot + turn, -turn), ahead(node, slot - turn, turn)
-                out.append((state(*right), state(left[0], left[1] + 2, -left[2]), state(up[0], up[1] + up[2], -up[2]), state(down[0], down[1] + down[2], down[2])))
-    return out
+
+def _carried(one: tuple[int, int, int, int], other: tuple[int, int, int, int]) -> tuple[int, ...]:
+    (x, y, slot, turn), (to_x, to_y, its_slot, its_turn) = one, other
+    (a, c), (b, d) = STEPS[(slot - its_slot) * its_turn % 4], STEPS[(slot + turn - its_slot) * its_turn % 4]
+    return a, b, c, d, to_x - a * x - b * y, to_y - c * x - d * y
 
 
-def _way_round(adj: list[set[int]], beside: list[dict[int, list[int]]], alike: bool) -> int:
-    after, best = _unrolled(adj, beside), len(adj)
-    for begin in range(1 if alike else len(adj)):
-        seen, edge, steps = {(0, 0)}, [(0, 0, 8 * begin + 1)], 0
-        while edge and (steps := steps + 1) < best:
-            further = []
-            for x, y, state in edge:
-                right, left, up, down = after[state]
-                for at, to in (((x + 1, y), right), ((x - 1, y), left), ((x, y + 1), up), ((x, y - 1), down)):
-                    if at not in seen:
-                        seen.add(at)
-                        further.append((*at, to))
-                        if to >> 3 == begin:
-                            best = steps
-            edge = further
+def _after(one: tuple[int, ...], other: tuple[int, ...]) -> tuple[int, ...]:
+    a, b, c, d, x, y = one
+    e, f, g, h, u, v = other
+    return a * e + b * g, a * f + b * h, c * e + d * g, c * f + d * h, a * u + b * v + x, c * u + d * v + y
+
+
+def _undone(one: tuple[int, ...]) -> tuple[int, ...]:
+    a, b, c, d, x, y = one
+    return a, c, b, d, -(a * x + c * y), -(b * x + d * y)
+
+
+def _basis(steps) -> tuple[tuple[int, int], int]:
+    (a, b), c = (0, 0), 0
+    for x, y in steps:
+        while x:
+            times = a // x
+            (a, b), (x, y) = (x, y), (a - times * x, b - times * y)
+        c = gcd(c, y)
+        b = b % c if c else b
+    return (abs(a), b if a > 0 else -b % c if c else -b), c
+
+
+def _shortest(basis: tuple[tuple[int, int], int]) -> int:
+    (a, b), c = basis
+    best, times = c, 1
+    while times * a < best:
+        over = times * b % c
+        best, times = min(best, times * a + min(over, c - over)), times + 1
     return best
+
+
+def _least_glide(turned: tuple[int, ...], basis: tuple[tuple[int, int], int]) -> int:
+    a, b, _c, _d, x, y = turned
+    (one, up), over = basis
+    if b:
+        apart, between = x + b * y, gcd(one + b * up, over)
+        return min(apart % between, -apart % between)
+    along, across, steps = (y, x, ((up, one), (over, 0))) if a < 0 else (x, y, ((one, up), (0, over)))
+    (step, aside), other = _basis(steps)
+    near = -(along // step)
+    return min(abs(along + times * step) + ((across + times * aside + more * other) % 2) for times in range(near - 2, near + 3) for more in (0, 1))
+
+
+def _way_round(adj: list[set[int]], beside: list[dict[int, list[int]]]) -> tuple[int, bool]:
+    back = _unrolled(adj, beside)
+    shifts, turned = [one for one in back if one[:4] == STILL], [one for one in back if one[:4] != STILL]
+    if turned:
+        first = min(turned)
+        undone = _undone(first)
+        shifts = [*shifts, *(_after(_after(first, one), undone) for one in shifts), *(_after(one, undone) for one in turned), *(_after(first, one) for one in turned)]
+    basis = _basis([one[4:] for one in shifts])
+    if any(one[:4] != STILL for one in shifts) or basis[0][0] * basis[1] != len(adj) * (2 if turned else 1):
+        raise ArithmeticError(f"a flat sheet of {len(adj)} nodes unrolls to {basis}")
+    return min(_shortest(basis), _least_glide(first, basis)) if turned else _shortest(basis), not turned
 
 
 def read(n: int, edges) -> dict | None:
@@ -196,9 +250,8 @@ def read(n: int, edges) -> dict | None:
         if beside is None:
             continue
         links = sum(len(near) for near in adj) // 2
-        euler, same = int(n) - links + len(faces), _left_stays_left(faces)
-        flat = degrees == {FLAT_DEGREE[kind]}
-        width = _way_round(adj, beside, same) if flat and kind == SQUARES else None
+        euler, flat = int(n) - links + len(faces), degrees == {FLAT_DEGREE[kind]}
+        width, same = _way_round(adj, beside) if flat and kind == SQUARES else (None, _left_stays_left(faces))
         length = None if width is None else n / width
         return {"contract": CONTRACT, "dimension": 2, "faces": kind, "euler": euler, "betti": [1, 1 + int(same) - euler, int(same)], "left_stays_left": same, "name": NAMES.get((euler, same), f"closed sheet of Euler number {euler}"), "flat": flat,
                 "width": width, "length": None if length is None else round(length, 2), "long": None if length is None else bool(length / width > LONG_FROM)}
@@ -231,8 +284,8 @@ def how_far(n: int, edges) -> dict:
 
 def ending(n: int, edges) -> dict:
     edges = [(int(u), int(v)) for u, v in edges]
-    if n > READ_TO or len(edges) > LINKS_A_NODE_AT_MOST * n:
-        return {"contract": CONTRACT, "closed": None, "words": f"not read: {len(edges):,} links on {n:,} nodes, where {LINKS_A_NODE_AT_MOST} a node on {READ_TO:,} are read"}
+    if len(edges) > LINKS_A_NODE_AT_MOST * n:
+        return {"contract": CONTRACT, "closed": None, "words": f"not read: {len(edges):,} links on {n:,} nodes, where {LINKS_A_NODE_AT_MOST} a node are read"}
     found = pieces(n, edges)
     closed = all(one["sheet"] is not None for one in found)
     named = [{"nodes": one["nodes"], **{key: value for key, value in (one["sheet"] or {"name": None}).items() if key not in ("contract", "dimension")}} for one in found[:PIECES_NAMED]]
@@ -252,4 +305,4 @@ def words_of(sheets: list[dict | None]) -> str:
     return f"{len(sheets)} closed sheets apart: " + "; ".join(words(one).removeprefix("a closed sheet of ") for one in sheets[:PIECES_NAMED])
 
 
-__all__ = ["CONTRACT", "FLAT_DEGREE", "LINKS_A_NODE_AT_MOST", "LONG_FROM", "NAMES", "READ_TO", "SAID", "SQUARES", "TRIANGLES", "betti", "ending", "how_far", "pieces", "read", "words", "words_of"]
+__all__ = ["CONTRACT", "FLAT_DEGREE", "LINKS_A_NODE_AT_MOST", "LONG_FROM", "NAMES", "SAID", "SQUARES", "TRIANGLES", "betti", "ending", "how_far", "pieces", "read", "words", "words_of"]

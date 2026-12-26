@@ -80,7 +80,7 @@ def main(root: Path) -> None:
     wanted |= set((root / "graph_scale_dynamics/research").glob("*.c"))
     wanted |= set((root / "graph_scale_dynamics/resources/calibration").glob("*.json"))
     for folder in ENGINES:
-        wanted |= {p for p in (root / folder).rglob("*") if p.is_file() and "target" not in p.relative_to(root).parts and p.suffix in (".c", ".h", ".S", ".rs", ".toml", ".lock")}
+        wanted |= {p for p in (root / "engines" / folder).rglob("*") if p.is_file() and "target" not in p.relative_to(root).parts and p.suffix in (".c", ".h", ".S", ".rs", ".toml", ".lock")}
     out = HERE / "gsd"
     if out.is_symlink():
         out.unlink()
